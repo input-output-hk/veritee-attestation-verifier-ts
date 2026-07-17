@@ -70,9 +70,10 @@ export const FIXTURE_ATTESTATION_JSON: AttestationJson = {
 };
 
 /**
- * Builds a coherent evidence fixture for a given nonce. PCR15 is genuinely
- * recomputed from the fixture attestation.json, so the (real) pcr15 helper
- * and the mock evidence agree end-to-end.
+ * Builds a coherent evidence fixture for a given nonce. All byte fields are
+ * fixed-length placeholders matching the real wire shapes; the TPM quote's
+ * `pcr` is an opaque placeholder blob (phase 1 carries it verbatim), not a
+ * recomputed PCR15 value.
  */
 export function buildFixtureEvidence(nonce: HexString): AttestationEvidence {
   const encoder = new TextEncoder();

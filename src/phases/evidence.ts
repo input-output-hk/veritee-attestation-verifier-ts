@@ -47,10 +47,14 @@ export interface RawSnpEvidenceProviderOptions {
   fetchImpl?: typeof fetch;
   /**
    * Skip TLS certificate verification when fetching attestation.json.
-   * Defaults to `true`: the Caddy attestation endpoint presents a self-signed
-   * per-boot CA, and trust in that CA is established cryptographically via
-   * PCR15 (phase 3) — not by the transport. Set to `false` only if the
-   * endpoint is fronted by a publicly trusted certificate.
+   *
+   * When omitted, defaults to `true` ONLY if `attestationJsonUrl` is also
+   * omitted — i.e. only for the derived Caddy attestation endpoint, which
+   * presents a self-signed per-boot CA whose trust is established
+   * cryptographically via PCR15 (phase 3), not by the transport. If you
+   * override `attestationJsonUrl`, verification stays ON unless you set this
+   * to `true` explicitly — so pointing at a public host can't silently drop
+   * TLS verification.
    *
    * Honored via an undici dispatcher under Node; ignored by fetch
    * implementations that don't support it (in which case a self-signed
@@ -58,6 +62,11 @@ export interface RawSnpEvidenceProviderOptions {
    * downgrade).
    */
   insecureTls?: boolean;
+}
+
+/** Subset of the undici Agent surface we depend on. */
+interface Closable {
+  close(): Promise<void>;
 }
 
 /** Minimal shape of the raw-mode `:8000` response we depend on. */
@@ -90,6 +99,8 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
   readonly #attestationJsonUrl: string;
   readonly #fetch: typeof fetch;
   readonly #insecureTls: boolean;
+  /** Lazily created per-instance insecure-TLS fetch init + its disposable dispatcher. */
+  #insecureInit: Promise<{ init: RequestInit | undefined; dispatcher?: Closable }> | undefined;
 
   constructor(options: RawSnpEvidenceProviderOptions) {
     if (!options.host && !(options.reportUrl && options.attestationJsonUrl)) {
@@ -101,8 +112,26 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
     this.#reportUrl = options.reportUrl ?? `http://${options.host}:8000/`;
     this.#attestationJsonUrl =
       options.attestationJsonUrl ?? `https://${options.host}/attestation.json`;
-    this.#fetch = options.fetchImpl ?? globalThis.fetch;
-    this.#insecureTls = options.insecureTls ?? true;
+    // Bind to the global so the call form `this.#fetch(...)` doesn't invoke
+    // fetch with the wrong receiver (WebIDL global operations brand-check
+    // `this` and throw "Illegal invocation" in browser/renderer runtimes).
+    const defaultFetch = globalThis.fetch;
+    this.#fetch =
+      options.fetchImpl ?? (defaultFetch ? defaultFetch.bind(globalThis) : defaultFetch);
+    // Default to skipping TLS verification only for the derived Caddy endpoint;
+    // if the caller overrode attestationJsonUrl, keep verification on.
+    this.#insecureTls = options.insecureTls ?? options.attestationJsonUrl === undefined;
+  }
+
+  /**
+   * Releases the undici connection pool created for insecure-TLS fetches, if
+   * any. Optional — call it when a provider is discarded in a long-running
+   * process to avoid holding a pool open for the process lifetime.
+   */
+  async close(): Promise<void> {
+    if (!this.#insecureInit) return;
+    const { dispatcher } = await this.#insecureInit;
+    await dispatcher?.close();
   }
 
   async obtainEvidence(nonce: HexString): Promise<AttestationEvidence> {
@@ -185,7 +214,7 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
   async #getJson<T>(url: string, insecureTls = false): Promise<T> {
     let response: Response;
     try {
-      const init = insecureTls ? await insecureFetchInit() : undefined;
+      const init = insecureTls ? await this.#insecureFetchInit() : undefined;
       response = await this.#fetch(url, init);
     } catch (cause) {
       throw new AttestationVerificationError(
@@ -209,6 +238,36 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
         { cause },
       );
     }
+  }
+
+  /**
+   * Builds (once per instance) a fetch `init` that disables TLS verification
+   * via an undici dispatcher. The dispatcher is retained so {@link close} can
+   * release its connection pool. Resolves to an `undefined` init where undici
+   * is unavailable (e.g. a browser), so callers fall back to normal fetch and
+   * a self-signed endpoint simply fails the TLS handshake — a safe failure,
+   * not a silent downgrade.
+   */
+  #insecureFetchInit(): Promise<RequestInit | undefined> {
+    if (!this.#insecureInit) {
+      this.#insecureInit = (async () => {
+        try {
+          // Non-literal specifier: `undici` is an optional runtime peer (Node's
+          // fetch is undici under the hood), not a build-time dependency.
+          const undiciSpecifier = 'undici';
+          const undici = (await import(undiciSpecifier)) as {
+            Agent: new (opts: unknown) => Closable;
+          };
+          const dispatcher = new undici.Agent({ connect: { rejectUnauthorized: false } });
+          // `dispatcher` is an undici-specific fetch option; other fetch
+          // implementations ignore the unknown key.
+          return { init: { dispatcher } as RequestInit, dispatcher };
+        } catch {
+          return { init: undefined };
+        }
+      })();
+    }
+    return this.#insecureInit.then((r) => r.init);
   }
 }
 
@@ -238,32 +297,4 @@ function decodeBase64(b64: string, field: string): Uint8Array {
       { cause },
     );
   }
-}
-
-/**
- * Builds a fetch `init` that disables TLS verification under Node (via an
- * undici dispatcher). Memoized. Resolves to `undefined` where undici is
- * unavailable (e.g. a browser), so callers fall back to normal fetch.
- */
-let insecureInitPromise: Promise<RequestInit | undefined> | undefined;
-function insecureFetchInit(): Promise<RequestInit | undefined> {
-  if (!insecureInitPromise) {
-    insecureInitPromise = (async () => {
-      try {
-        // Non-literal specifier: `undici` is an optional runtime peer (Node's
-        // fetch is undici under the hood), not a build-time dependency.
-        const undiciSpecifier = 'undici';
-        const undici = (await import(undiciSpecifier)) as {
-          Agent: new (opts: unknown) => unknown;
-        };
-        const dispatcher = new undici.Agent({ connect: { rejectUnauthorized: false } });
-        // `dispatcher` is an undici-specific fetch option; other fetch
-        // implementations ignore the unknown key.
-        return { dispatcher } as RequestInit;
-      } catch {
-        return undefined;
-      }
-    })();
-  }
-  return insecureInitPromise;
 }

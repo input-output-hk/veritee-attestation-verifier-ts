@@ -112,6 +112,53 @@ describe('RawSnpEvidenceProvider (against captured live fixtures)', () => {
     expect(calls.some((u) => u === `http://${HOST}:8000/?nonce=00`)).toBe(true);
     expect(calls.some((u) => u === `https://${HOST}/attestation.json`)).toBe(true);
   });
+
+  it('invokes the default global fetch with a valid receiver (no illegal invocation)', async () => {
+    // Regression: globalThis.fetch must be bound, else `this.#fetch(...)` calls
+    // it with the provider as receiver, which throws in browser/renderer runtimes.
+    const seenReceivers: unknown[] = [];
+    const original = globalThis.fetch;
+    // A global fetch that records the `this` it was called with, then routes to fixtures.
+    const { impl } = stubFetch();
+    globalThis.fetch = function (this: unknown, ...args: Parameters<typeof fetch>) {
+      seenReceivers.push(this);
+      return (impl as (...a: Parameters<typeof fetch>) => Promise<Response>)(...args);
+    } as typeof fetch;
+    try {
+      const provider = new RawSnpEvidenceProvider({ host: HOST }); // no fetchImpl → default
+      await provider.obtainEvidence('00');
+    } finally {
+      globalThis.fetch = original;
+    }
+    // Bound to globalThis (or undefined under strict-mode unbound call), never the provider instance.
+    expect(seenReceivers.length).toBeGreaterThan(0);
+    for (const receiver of seenReceivers) {
+      expect(receiver === globalThis || receiver === undefined).toBe(true);
+    }
+  });
+
+  it('keeps TLS verification on when attestationJsonUrl is overridden (no insecure default)', async () => {
+    // With an overridden attestation URL and no explicit insecureTls, the
+    // provider must NOT attach the insecure dispatcher. We assert by checking
+    // the fetch init carries no `dispatcher` for the attestation request.
+    const inits: (RequestInit | undefined)[] = [];
+    const { impl } = stubFetch();
+    const recordingFetch = ((url: string | URL, init?: RequestInit) => {
+      if (url.toString().includes('public.example.com')) inits.push(init);
+      return (impl as (u: string | URL, i?: RequestInit) => Promise<Response>)(url, init);
+    }) as unknown as typeof fetch;
+
+    const provider = new RawSnpEvidenceProvider({
+      host: HOST,
+      attestationJsonUrl: `https://public.example.com/attestation.json`,
+      fetchImpl: recordingFetch,
+    });
+    await provider.obtainEvidence('00');
+
+    expect(inits.length).toBe(1);
+    // insecureTls defaulted to false → init is undefined (no dispatcher injected).
+    expect(inits[0]).toBeUndefined();
+  });
 });
 
 describe('RawSnpEvidenceProvider failure cases (hard failures, per issue #1)', () => {

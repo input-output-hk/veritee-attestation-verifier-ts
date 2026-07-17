@@ -101,10 +101,13 @@ deployment splits hosts/ports.
 
 **TLS note:** `attestation.json` is served by Caddy under a **self-signed per-boot CA** — trust in
 it is established cryptographically via PCR15 (phase 3), not by the transport. So phase 1 fetches
-it with certificate verification disabled. The built-in `insecureTls` (default `true`) does this
-via an `undici` dispatcher **when undici is importable**; in runtimes where it isn't (many
+it with certificate verification disabled **by default only for the derived Caddy endpoint**: if
+you override `attestationJsonUrl`, verification stays on unless you pass `insecureTls: true`
+explicitly, so pointing at a public host can't silently drop TLS. The skip is honored via an
+`undici` dispatcher **when undici is importable**; in runtimes where it isn't (many
 browser/renderer contexts), supply a `fetchImpl` that skips verification for this host. Drop-in
-recipe used by the live smoke test in `test/`: a `fetch` shelling to `curl -k`.
+recipe used by the live smoke test in `test/`: a `fetch` shelling to `curl -k`. Call
+`provider.close()` when discarding a provider to release the undici connection pool.
 
 ## Roadmap to real implementations (per phase)
 
