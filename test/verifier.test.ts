@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AttestationVerifier,
+  ChannelBindingError,
+  DappRevokedError,
+  LocalCheckFailedError,
+  VERIFICATION_PHASES,
+  WardenRejectedError,
+  bytesToHex,
+  computeExpectedPcr15,
+  extendPcr,
+  hexToBytes,
+  sha256,
+  type PhaseEvent,
+} from '../src/index.js';
+import {
+  FIXTURE_CONFIG,
+  MockBoundChannel,
+  createMockDependencies,
+} from '../src/mocks/index.js';
+
+const fastMocks = () => createMockDependencies({ latencyMs: 0 });
+
+describe('happy path (how Lace drives the flow)', () => {
+  it('runs phases 1-5 in order and serves /prove over the bound channel', async () => {
+    const deps = fastMocks();
+    const events: PhaseEvent[] = [];
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+
+    const session = await verifier.establishVerifiedSession((e) => events.push(e));
+
+    // Phases 1-5 ran, in order, each started then completed.
+    const completed = events.filter((e) => e.status === 'completed').map((e) => e.phase);
+    expect(completed).toEqual(VERIFICATION_PHASES.slice(0, 5));
+
+    // The report exposes the full local checklist for UI display.
+    expect(session.report.localVerification.checks).toHaveLength(9);
+    expect(session.report.localVerification.checks.every((c) => c.mocked)).toBe(true);
+    expect(session.report.wardenVerdict.verified).toBe(true);
+
+    // Phase 6: prove over the pinned channel.
+    const response = await session.prove({ body: new Uint8Array([1, 2, 3]) });
+    expect(response.status).toBe(200);
+    expect(events.at(-1)).toMatchObject({ phase: 'prove', status: 'completed' });
+
+    // Per-session cadence: a second prove reuses the channel, no re-verification.
+    await session.prove({ body: new Uint8Array(0) });
+    expect(deps.channelBinder.channels).toHaveLength(1);
+    expect(deps.channelBinder.channels[0]!.proveCalls).toBe(2);
+
+    await session.close();
+    await expect(session.prove({ body: new Uint8Array(0) })).rejects.toThrow('closed');
+  });
+
+  it('re-runs phases 1-5 when the pinned CA stops validating (VM reboot)', async () => {
+    const deps = fastMocks();
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+    const session = await verifier.establishVerifiedSession();
+
+    await session.prove({ body: new Uint8Array(0) });
+    const firstChannel = deps.channelBinder.channels[0] as MockBoundChannel;
+    firstChannel.simulateReboot();
+
+    // Next prove transparently re-verifies and binds a fresh channel.
+    const response = await session.prove({ body: new Uint8Array(0) });
+    expect(response.status).toBe(200);
+    expect(deps.channelBinder.channels).toHaveLength(2);
+  });
+});
+
+describe('failure injection per phase', () => {
+  it('phase 2: revoked dapp_id aborts the pipeline', async () => {
+    const deps = fastMocks();
+    deps.ledgerClient.simulateRevoked = true;
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+    await expect(verifier.establishVerifiedSession()).rejects.toThrow(DappRevokedError);
+  });
+
+  it('phase 3: any failed local check is a hard failure carrying the check id', async () => {
+    const deps = fastMocks();
+    deps.localVerifier.failCheck = 'nonce-freshness';
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+    const error = await verifier.establishVerifiedSession().catch((e) => e);
+    expect(error).toBeInstanceOf(LocalCheckFailedError);
+    expect((error as LocalCheckFailedError).checkId).toBe('nonce-freshness');
+  });
+
+  it('phase 4: warden rejection aborts the pipeline', async () => {
+    const deps = fastMocks();
+    deps.wardenClient.simulateRejection = true;
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+    await expect(verifier.establishVerifiedSession()).rejects.toThrow(WardenRejectedError);
+  });
+
+  it('phase 5: certificate not chaining to the attested CA aborts the pipeline', async () => {
+    const deps = fastMocks();
+    deps.channelBinder.simulateBindingFailure = true;
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+    await expect(verifier.establishVerifiedSession()).rejects.toThrow(ChannelBindingError);
+  });
+
+  it('emits a failed phase event so the UI can pinpoint where it broke', async () => {
+    const deps = fastMocks();
+    deps.wardenClient.simulateRejection = true;
+    const events: PhaseEvent[] = [];
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+    await verifier.establishVerifiedSession((e) => events.push(e)).catch(() => {});
+    expect(events.at(-1)).toMatchObject({ phase: 'warden-verify', status: 'failed' });
+  });
+});
+
+describe('pcr15 recomputation (real, not mocked)', () => {
+  it('matches a manually chained extend sequence', async () => {
+    const roothash = 'ab'.repeat(32);
+    const ca = new TextEncoder().encode('-----BEGIN CERTIFICATE-----\nX\n-----END CERTIFICATE-----\n');
+
+    let pcr = new Uint8Array(32);
+    pcr = await extendPcr(pcr, hexToBytes(roothash));
+    pcr = await extendPcr(pcr, new Uint8Array(32));
+    pcr = await extendPcr(pcr, await sha256(ca));
+
+    await expect(computeExpectedPcr15(roothash, ca)).resolves.toBe(bytesToHex(pcr));
+  });
+
+  it('changes when either the roothash or the CA changes (image substitution / MITM)', async () => {
+    const ca = new TextEncoder().encode('cert-A');
+    const base = await computeExpectedPcr15('ab'.repeat(32), ca);
+    const swappedDisk = await computeExpectedPcr15('cd'.repeat(32), ca);
+    const swappedCa = await computeExpectedPcr15('ab'.repeat(32), new TextEncoder().encode('cert-B'));
+    expect(swappedDisk).not.toBe(base);
+    expect(swappedCa).not.toBe(base);
+  });
+
+  it('rejects malformed hex', () => {
+    expect(() => hexToBytes('zz')).toThrow('invalid hex');
+    expect(() => hexToBytes('abc')).toThrow('invalid hex');
+  });
+});

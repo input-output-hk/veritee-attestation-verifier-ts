@@ -1,0 +1,233 @@
+/**
+ * Mock implementations of the five verification-phase interfaces.
+ *
+ * Every mock:
+ *   - returns coherent fixture data (see fixtures.ts);
+ *   - simulates latency (default 25 ms) so Lace UI states are exercised;
+ *   - supports failure injection via `MockOptions`, so both the happy path
+ *     and every failure path can be integrated before real logic exists.
+ *
+ * Replace these one at a time with real implementations; the orchestrator
+ * and the Lace-facing API do not change.
+ */
+
+import { ChannelBindingError } from '../errors.js';
+import type { EvidenceProvider } from '../phases/evidence.js';
+import type { LedgerClient } from '../phases/expectedValues.js';
+import type { LocalVerifier } from '../phases/localVerify.js';
+import type { WardenClient } from '../phases/warden.js';
+import type { ChannelBinder } from '../phases/channel.js';
+import type { VerifierDependencies } from '../verifier.js';
+import type {
+  AttestationEvidence,
+  BoundChannel,
+  CheckResult,
+  ExpectedValues,
+  HexString,
+  LocalCheckId,
+  LocalVerificationResult,
+  PemString,
+  ProveRequest,
+  ProveResponse,
+  WardenVerdict,
+} from '../types.js';
+import { LOCAL_CHECK_IDS } from '../types.js';
+import {
+  buildFixtureEvidence,
+  buildFixtureExpectedValues,
+} from './fixtures.js';
+
+export * from './fixtures.js';
+
+export interface MockOptions {
+  /** Simulated network/computation latency per call, in ms. Default 25. */
+  latencyMs?: number;
+}
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export class MockEvidenceProvider implements EvidenceProvider {
+  #latencyMs: number;
+  /** When set, the returned evidence carries this nonce instead of the requested one (simulates replay). */
+  simulateStaleNonce = false;
+
+  constructor(options: MockOptions = {}) {
+    this.#latencyMs = options.latencyMs ?? 25;
+  }
+
+  async obtainEvidence(nonce: HexString): Promise<AttestationEvidence> {
+    await delay(this.#latencyMs);
+    const effectiveNonce = this.simulateStaleNonce ? 'f'.repeat(64) : nonce;
+    return buildFixtureEvidence(effectiveNonce);
+  }
+}
+
+export class MockLedgerClient implements LedgerClient {
+  #latencyMs: number;
+  /** Flip to simulate the dapp_id appearing in the revocation map. */
+  simulateRevoked = false;
+
+  constructor(options: MockOptions = {}) {
+    this.#latencyMs = options.latencyMs ?? 25;
+  }
+
+  async fetchExpectedValues(dappId: string): Promise<ExpectedValues> {
+    await delay(this.#latencyMs);
+    const values = buildFixtureExpectedValues();
+    values.record.dappId = dappId;
+    if (this.simulateRevoked) {
+      values.revocation = { revoked: true, reason: 'mock: deployment revoked' };
+    }
+    return values;
+  }
+}
+
+export class MockLocalVerifier implements LocalVerifier {
+  #latencyMs: number;
+  /** Set to a check id to make that (and only that) check fail. */
+  failCheck: LocalCheckId | undefined;
+
+  constructor(options: MockOptions & { failCheck?: LocalCheckId } = {}) {
+    this.#latencyMs = options.latencyMs ?? 25;
+    this.failCheck = options.failCheck;
+  }
+
+  async verify(
+    evidence: AttestationEvidence,
+    expected: ExpectedValues,
+    _amdRootCertificates: PemString[],
+  ): Promise<LocalVerificationResult> {
+    await delay(this.#latencyMs);
+
+    const checks: CheckResult[] = LOCAL_CHECK_IDS.map((id) => {
+      if (id === this.failCheck) {
+        return { id, status: 'failed', detail: 'mock: injected failure', mocked: true };
+      }
+      return { id, status: 'passed', detail: 'mock: not actually verified', mocked: true };
+    });
+
+    // One real cross-check even in the mock: the app-disk root hash served in
+    // attestation.json must equal the on-chain value (input to pcr15-recompute).
+    if (
+      evidence.attestationJson.applicationDiskRoothash !==
+      expected.record.applicationDiskRoothash
+    ) {
+      const idx = checks.findIndex((c) => c.id === 'pcr15-recompute');
+      checks[idx] = {
+        id: 'pcr15-recompute',
+        status: 'failed',
+        detail: 'attestation.json app-disk roothash does not match on-chain record',
+        mocked: true,
+      };
+    }
+
+    return { checks, ok: checks.every((c) => c.status === 'passed') };
+  }
+}
+
+export class MockWardenClient implements WardenClient {
+  #latencyMs: number;
+  /** Flip to simulate the Warden rejecting the evidence. */
+  simulateRejection = false;
+
+  constructor(options: MockOptions = {}) {
+    this.#latencyMs = options.latencyMs ?? 25;
+  }
+
+  async verifyAttestation(_dappId: string, _evidence: AttestationEvidence): Promise<WardenVerdict> {
+    await delay(this.#latencyMs);
+    if (this.simulateRejection) {
+      return { verified: false, detail: 'mock: reproducibility check failed' };
+    }
+    return {
+      verified: true,
+      onChainRecordId: 'mock-verification-record-0001',
+      detail: 'mock: warden accepted',
+    };
+  }
+}
+
+export class MockChannelBinder implements ChannelBinder {
+  #latencyMs: number;
+  /** Flip to simulate the presented cert not chaining to the attested CA (MITM). */
+  simulateBindingFailure = false;
+  /** All channels handed out so far (lets tests trigger reboot mid-session). */
+  readonly channels: MockBoundChannel[] = [];
+
+  constructor(options: MockOptions = {}) {
+    this.#latencyMs = options.latencyMs ?? 25;
+  }
+
+  async bind(_proofServerApiUrl: string, attestedRootCa: PemString): Promise<BoundChannel> {
+    await delay(this.#latencyMs);
+    if (this.simulateBindingFailure) {
+      throw new ChannelBindingError(
+        'mock: presented certificate does not chain to the attested webserver_rootca',
+      );
+    }
+    const channel = new MockBoundChannel(attestedRootCa, this.#latencyMs);
+    this.channels.push(channel);
+    return channel;
+  }
+}
+
+export class MockBoundChannel implements BoundChannel {
+  readonly pinnedRootCa: PemString;
+  #latencyMs: number;
+  #usable = true;
+  #closed = false;
+  /** Number of prove() calls served over this channel. */
+  proveCalls = 0;
+
+  constructor(pinnedRootCa: PemString, latencyMs: number) {
+    this.pinnedRootCa = pinnedRootCa;
+    this.#latencyMs = latencyMs;
+  }
+
+  /** Simulates a VM reboot: the pinned per-boot CA stops validating. */
+  simulateReboot(): void {
+    this.#usable = false;
+  }
+
+  async isUsable(): Promise<boolean> {
+    return this.#usable && !this.#closed;
+  }
+
+  async prove(request: ProveRequest): Promise<ProveResponse> {
+    if (this.#closed) throw new Error('channel is closed');
+    if (!this.#usable) throw new ChannelBindingError('mock: pinned CA no longer validates');
+    await delay(this.#latencyMs);
+    this.proveCalls += 1;
+    return {
+      status: 200,
+      body: new TextEncoder().encode(
+        JSON.stringify({ mock: true, proof: 'MOCK-PROOF', echoBytes: request.body.length }),
+      ),
+      headers: { 'content-type': 'application/json' },
+    };
+  }
+
+  async close(): Promise<void> {
+    this.#closed = true;
+  }
+}
+
+/** All five mocks, wired and individually reachable for failure injection. */
+export interface MockDependencies extends VerifierDependencies {
+  evidenceProvider: MockEvidenceProvider;
+  ledgerClient: MockLedgerClient;
+  localVerifier: MockLocalVerifier;
+  wardenClient: MockWardenClient;
+  channelBinder: MockChannelBinder;
+}
+
+/** One-call setup for the fully mocked pipeline. */
+export function createMockDependencies(options: MockOptions = {}): MockDependencies {
+  return {
+    evidenceProvider: new MockEvidenceProvider(options),
+    ledgerClient: new MockLedgerClient(options),
+    localVerifier: new MockLocalVerifier(options),
+    wardenClient: new MockWardenClient(options),
+    channelBinder: new MockChannelBinder(options),
+  };
+}
