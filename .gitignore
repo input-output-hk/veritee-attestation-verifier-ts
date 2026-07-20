@@ -1,3 +1,6 @@
 node_modules/
 dist/
 *.tsbuildinfo
+
+# Built demo extension output (run: npm run extension)
+extension/dist/
