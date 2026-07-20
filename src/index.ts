@@ -75,6 +75,10 @@ export {
   type TpmtSignature,
 } from './phases/verify/tpmQuote.js';
 export type { WardenClient } from './phases/warden.js';
+export {
+  RealWardenClient,
+  type RealWardenClientOptions,
+} from './phases/warden/realWardenClient.js';
 export type { ChannelBinder } from './phases/channel.js';
 export {
   computeExpectedPcr15,
