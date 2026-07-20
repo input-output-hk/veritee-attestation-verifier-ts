@@ -45,8 +45,8 @@ export class WardenRejectedError extends AttestationVerificationError {
 }
 
 /**
- * The proof server's TLS certificate does not chain to the attested
- * webserver_rootca (phase 5). Indicates a MITM or a stale CA after reboot.
+ * The proof server's TLS certificate SPKI does not match the attested pin
+ * (phase 5). Indicates a MITM or a stale pin after a cert rotation.
  */
 export class ChannelBindingError extends AttestationVerificationError {
   constructor(detail: string) {

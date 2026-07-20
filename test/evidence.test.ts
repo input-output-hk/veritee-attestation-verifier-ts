@@ -6,8 +6,8 @@ import {
   RawSnpEvidenceProvider,
 } from '../src/index.js';
 
-const rawSnp8000 = readFileSync(
-  fileURLToPath(new URL('./fixtures/raw-snp-8000.json', import.meta.url)),
+const teeAttestation = readFileSync(
+  fileURLToPath(new URL('./fixtures/tee_attestation.json', import.meta.url)),
   'utf8',
 );
 const attestationJson = readFileSync(
@@ -15,7 +15,9 @@ const attestationJson = readFileSync(
   'utf8',
 );
 
-const HOST = 'attestation-endpoint.api.mydapp.midnight.io';
+const HOST = 'attestation.mock.local';
+const REPORT_MARK = '/tee_attestation';
+const ATTESTATION_MARK = '/attestation.json';
 
 /**
  * A fetch stub that routes by URL to the captured fixtures and records the
@@ -28,11 +30,11 @@ function stubFetch(
   const impl = (async (input: string | URL) => {
     const url = input.toString();
     calls.push(url);
-    if (url.includes(':8000')) {
-      return makeResponse(rawSnp8000, overrides.report);
-    }
-    if (url.includes('attestation.json')) {
+    if (url.includes(ATTESTATION_MARK)) {
       return makeResponse(attestationJson, overrides.attestation);
+    }
+    if (url.includes(REPORT_MARK)) {
+      return makeResponse(teeAttestation, overrides.report);
     }
     throw new Error(`unexpected fetch: ${url}`);
   }) as unknown as typeof fetch;
@@ -57,7 +59,7 @@ function makeResponse(defaultBody: string, override?: Partial<StubResponse>): Re
 }
 
 describe('RawSnpEvidenceProvider (against captured live fixtures)', () => {
-  it('parses the raw SNP response and attestation.json into AttestationEvidence', async () => {
+  it('parses the /tee_attestation response and attestation.json into AttestationEvidence', async () => {
     const { impl } = stubFetch();
     const provider = new RawSnpEvidenceProvider({ host: HOST, fetchImpl: impl });
 
@@ -83,33 +85,48 @@ describe('RawSnpEvidenceProvider (against captured live fixtures)', () => {
     expect(evidence.tpmQuote.signature.length).toBe(262);
     expect(evidence.tpmQuote.pcr.length).toBe(1200);
 
-    // attestation.json fields map through.
-    expect(evidence.attestationJson.webserverRootCa.startsWith('-----BEGIN CERTIFICATE-----')).toBe(
-      true,
+    // attestation.json webserver_tls (SPKI pinning) maps through.
+    const tls = evidence.attestationJson.webserverTls;
+    expect(tls.mode).toBe('spki');
+    expect(tls.endpoints['attestation']?.host).toBe('attestation.proofserver.wastedp.io');
+    expect(tls.endpoints['api']?.spkiSha256).toBe(
+      '38fe85f560acd38be30151d7509db2f233355036f0744ef610ba254e86ee1e97',
     );
     expect(evidence.attestationJson.applicationDiskRoothash).toBe(
-      'c7d5024dcbf01a499f6eb4c9ef7b8d895a9844be12903fabedb63993486601a5',
+      '5c62658d34677d91c884a93afe60663e974ad194258da58d12c1c78328cf44ec',
     );
   });
 
-  it('sends the nonce as a query parameter to the :8000 endpoint', async () => {
+  it('sends the nonce as a query parameter to the /tee_attestation endpoint', async () => {
     const { impl, calls } = stubFetch();
     const provider = new RawSnpEvidenceProvider({ host: HOST, fetchImpl: impl });
 
     const nonce = 'deadbeef';
     await provider.obtainEvidence(nonce);
 
-    const reportCall = calls.find((u) => u.includes(':8000'));
+    const reportCall = calls.find((u) => u.includes(REPORT_MARK));
     expect(reportCall).toBeDefined();
     expect(new URL(reportCall!).searchParams.get('nonce')).toBe(nonce);
   });
 
-  it('derives both endpoints from a single host, overridable', async () => {
+  it('derives both HTTPS endpoints from a single attestation host', async () => {
     const { impl, calls } = stubFetch();
     const provider = new RawSnpEvidenceProvider({ host: HOST, fetchImpl: impl });
     await provider.obtainEvidence('00');
 
-    expect(calls.some((u) => u === `http://${HOST}:8000/?nonce=00`)).toBe(true);
+    expect(calls.some((u) => u === `https://${HOST}/tee_attestation?nonce=00`)).toBe(true);
+    expect(calls.some((u) => u === `https://${HOST}/attestation.json`)).toBe(true);
+  });
+
+  it('fromConfig derives the host from VerifierConfig.attestationHost', async () => {
+    const { impl, calls } = stubFetch();
+    const provider = RawSnpEvidenceProvider.fromConfig(
+      { attestationHost: HOST },
+      { fetchImpl: impl },
+    );
+    await provider.obtainEvidence('00');
+
+    expect(calls.some((u) => u === `https://${HOST}/tee_attestation?nonce=00`)).toBe(true);
     expect(calls.some((u) => u === `https://${HOST}/attestation.json`)).toBe(true);
   });
 
@@ -118,7 +135,6 @@ describe('RawSnpEvidenceProvider (against captured live fixtures)', () => {
     // it with the provider as receiver, which throws in browser/renderer runtimes.
     const seenReceivers: unknown[] = [];
     const original = globalThis.fetch;
-    // A global fetch that records the `this` it was called with, then routes to fixtures.
     const { impl } = stubFetch();
     globalThis.fetch = function (this: unknown, ...args: Parameters<typeof fetch>) {
       seenReceivers.push(this);
@@ -130,40 +146,33 @@ describe('RawSnpEvidenceProvider (against captured live fixtures)', () => {
     } finally {
       globalThis.fetch = original;
     }
-    // Bound to globalThis (or undefined under strict-mode unbound call), never the provider instance.
     expect(seenReceivers.length).toBeGreaterThan(0);
     for (const receiver of seenReceivers) {
       expect(receiver === globalThis || receiver === undefined).toBe(true);
     }
   });
 
-  it('keeps TLS verification on when attestationJsonUrl is overridden (no insecure default)', async () => {
-    // With an overridden attestation URL and no explicit insecureTls, the
-    // provider must NOT attach the insecure dispatcher. We assert by checking
-    // the fetch init carries no `dispatcher` for the attestation request.
+  it('verifies TLS by default (no insecure dispatcher attached)', async () => {
+    // The endpoints are publicly-valid now, so insecureTls defaults to false:
+    // fetch must be called with no `dispatcher` init on either request.
     const inits: (RequestInit | undefined)[] = [];
     const { impl } = stubFetch();
     const recordingFetch = ((url: string | URL, init?: RequestInit) => {
-      if (url.toString().includes('public.example.com')) inits.push(init);
+      inits.push(init);
       return (impl as (u: string | URL, i?: RequestInit) => Promise<Response>)(url, init);
     }) as unknown as typeof fetch;
 
-    const provider = new RawSnpEvidenceProvider({
-      host: HOST,
-      attestationJsonUrl: `https://public.example.com/attestation.json`,
-      fetchImpl: recordingFetch,
-    });
+    const provider = new RawSnpEvidenceProvider({ host: HOST, fetchImpl: recordingFetch });
     await provider.obtainEvidence('00');
 
-    expect(inits.length).toBe(1);
-    // insecureTls defaulted to false → init is undefined (no dispatcher injected).
-    expect(inits[0]).toBeUndefined();
+    expect(inits.length).toBe(2);
+    expect(inits.every((i) => i === undefined)).toBe(true);
   });
 });
 
 describe('RawSnpEvidenceProvider failure cases (hard failures, per issue #1)', () => {
   it('rejects a non-raw attestation mode', async () => {
-    const badBody = JSON.parse(rawSnp8000);
+    const badBody = JSON.parse(teeAttestation);
     badBody.attestation.mode = 'maa';
     const { impl } = stubFetch({ report: { body: JSON.stringify(badBody) } });
     const provider = new RawSnpEvidenceProvider({ host: HOST, fetchImpl: impl });
@@ -171,7 +180,7 @@ describe('RawSnpEvidenceProvider failure cases (hard failures, per issue #1)', (
   });
 
   it('rejects a report of the wrong length', async () => {
-    const badBody = JSON.parse(rawSnp8000);
+    const badBody = JSON.parse(teeAttestation);
     badBody.attestation.evidence.report = btoa('too short');
     const { impl } = stubFetch({ report: { body: JSON.stringify(badBody) } });
     const provider = new RawSnpEvidenceProvider({ host: HOST, fetchImpl: impl });
@@ -179,11 +188,19 @@ describe('RawSnpEvidenceProvider failure cases (hard failures, per issue #1)', (
   });
 
   it('rejects a missing required field', async () => {
-    const badBody = JSON.parse(rawSnp8000);
+    const badBody = JSON.parse(teeAttestation);
     delete badBody.attestation.evidence.vcek;
     const { impl } = stubFetch({ report: { body: JSON.stringify(badBody) } });
     const provider = new RawSnpEvidenceProvider({ host: HOST, fetchImpl: impl });
     await expect(provider.obtainEvidence('00')).rejects.toThrow(/vcek/);
+  });
+
+  it('rejects attestation.json missing webserver_tls', async () => {
+    const badBody = JSON.parse(attestationJson);
+    delete badBody.webserver_tls;
+    const { impl } = stubFetch({ attestation: { body: JSON.stringify(badBody) } });
+    const provider = new RawSnpEvidenceProvider({ host: HOST, fetchImpl: impl });
+    await expect(provider.obtainEvidence('00')).rejects.toThrow(/webserver_tls/);
   });
 
   it('surfaces an HTTP error as an obtain-evidence failure', async () => {

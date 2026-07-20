@@ -149,7 +149,7 @@ export class MockWardenClient implements WardenClient {
 
 export class MockChannelBinder implements ChannelBinder {
   #latencyMs: number;
-  /** Flip to simulate the presented cert not chaining to the attested CA (MITM). */
+  /** Flip to simulate the presented cert's SPKI not matching the attested pin (MITM). */
   simulateBindingFailure = false;
   /** All channels handed out so far (lets tests trigger reboot mid-session). */
   readonly channels: MockBoundChannel[] = [];
@@ -158,33 +158,33 @@ export class MockChannelBinder implements ChannelBinder {
     this.#latencyMs = options.latencyMs ?? 25;
   }
 
-  async bind(_proofServerApiUrl: string, attestedRootCa: PemString): Promise<BoundChannel> {
+  async bind(_proofServerApiUrl: string, attestedSpkiSha256: HexString): Promise<BoundChannel> {
     await delay(this.#latencyMs);
     if (this.simulateBindingFailure) {
       throw new ChannelBindingError(
-        'mock: presented certificate does not chain to the attested webserver_rootca',
+        'mock: presented certificate SPKI does not match the attested pin',
       );
     }
-    const channel = new MockBoundChannel(attestedRootCa, this.#latencyMs);
+    const channel = new MockBoundChannel(attestedSpkiSha256, this.#latencyMs);
     this.channels.push(channel);
     return channel;
   }
 }
 
 export class MockBoundChannel implements BoundChannel {
-  readonly pinnedRootCa: PemString;
+  readonly pinnedSpkiSha256: HexString;
   #latencyMs: number;
   #usable = true;
   #closed = false;
   /** Number of prove() calls served over this channel. */
   proveCalls = 0;
 
-  constructor(pinnedRootCa: PemString, latencyMs: number) {
-    this.pinnedRootCa = pinnedRootCa;
+  constructor(pinnedSpkiSha256: HexString, latencyMs: number) {
+    this.pinnedSpkiSha256 = pinnedSpkiSha256;
     this.#latencyMs = latencyMs;
   }
 
-  /** Simulates a VM reboot: the pinned per-boot CA stops validating. */
+  /** Simulates a cert rotation (e.g. VM reboot): the pinned SPKI stops matching. */
   simulateReboot(): void {
     this.#usable = false;
   }
@@ -195,7 +195,7 @@ export class MockBoundChannel implements BoundChannel {
 
   async prove(request: ProveRequest): Promise<ProveResponse> {
     if (this.#closed) throw new Error('channel is closed');
-    if (!this.#usable) throw new ChannelBindingError('mock: pinned CA no longer validates');
+    if (!this.#usable) throw new ChannelBindingError('mock: pinned SPKI no longer matches');
     await delay(this.#latencyMs);
     this.proveCalls += 1;
     return {

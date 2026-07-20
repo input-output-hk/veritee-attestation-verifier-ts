@@ -1,5 +1,6 @@
 import {
   AttestationVerificationError,
+  ChannelBindingError,
   DappRevokedError,
   LocalCheckFailedError,
   WardenRejectedError,
@@ -11,6 +12,7 @@ import type { WardenClient } from './phases/warden.js';
 import type { ChannelBinder } from './phases/channel.js';
 import type {
   BoundChannel,
+  HexString,
   PhaseEvent,
   PhaseListener,
   ProveRequest,
@@ -18,6 +20,7 @@ import type {
   VerificationPhase,
   VerificationReport,
   VerifierConfig,
+  WebserverTls,
 } from './types.js';
 
 const DEFAULT_SESSION_TTL_MS = 60 * 60 * 1000;
@@ -41,8 +44,8 @@ export interface VerifierDependencies {
  * A verified session over which /prove may be called.
  *
  * Re-verification cadence is per-session, not per-request: `prove()` re-runs
- * phases 1–5 only when the pinned CA stops validating (VM rebooted → new
- * ephemeral Caddy CA) or when the session TTL elapses.
+ * phases 1–5 only when the pinned SPKI stops matching (cert rotation, e.g. VM
+ * reboot / renewal) or when the session TTL elapses.
  */
 export interface VerifiedSession {
   /** Report of the pipeline run that established the current channel. */
@@ -142,13 +145,11 @@ export class AttestationVerifier {
       return verdict;
     });
 
-    // Phase 5 — bind the TLS channel to the PCR15-attested per-boot CA.
-    const channel = await run('bind-channel', () =>
-      this.#deps.channelBinder.bind(
-        this.#config.proofServerApiUrl,
-        evidence.attestationJson.webserverRootCa,
-      ),
-    );
+    // Phase 5 — bind the TLS channel to the PCR15-attested SPKI pin.
+    const channel = await run('bind-channel', () => {
+      const apiPin = this.#resolveApiSpkiPin(evidence.attestationJson.webserverTls);
+      return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, apiPin);
+    });
 
     const report: VerificationReport = {
       phases: events,
@@ -159,6 +160,31 @@ export class AttestationVerifier {
       establishedAt: Date.now(),
     };
     return { report, channel };
+  }
+
+  /**
+   * Picks the SPKI pin for the endpoint we actually connect to: the one whose
+   * host equals the proof-server API host. Selecting by host (not a hardcoded
+   * role name) keeps the pin and the connection target from silently diverging.
+   */
+  #resolveApiSpkiPin(tls: WebserverTls): HexString {
+    let apiHost: string;
+    try {
+      apiHost = new URL(this.#config.proofServerApiUrl).hostname;
+    } catch {
+      throw new ChannelBindingError(
+        `invalid proofServerApiUrl: ${this.#config.proofServerApiUrl}`,
+      );
+    }
+    const match = Object.values(tls.endpoints).find((e) => e.host === apiHost);
+    if (match) return match.spkiSha256;
+    const available = Object.values(tls.endpoints)
+      .map((e) => e.host)
+      .join(', ');
+    throw new ChannelBindingError(
+      `attestation.json webserver_tls has no endpoint matching proof-server host '${apiHost}'` +
+        ` (available: ${available || '<none>'})`,
+    );
   }
 }
 
