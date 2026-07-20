@@ -1,6 +1,6 @@
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { AttestationVerificationError } from '../../errors.js';
-import { bytesToHex } from '../../pcr15.js';
+import { bytesToHex, hexToBytes } from '../../pcr15.js';
 import { ledger as attestationLedger } from '../../vendor/attestation/contract.js';
 import type { DecodedLedger } from './decode.js';
 
@@ -20,13 +20,34 @@ export interface ContractStateSource {
  */
 export function decodeLedgerFromStateHex(stateHex: string): DecodedLedger {
   const hex = stateHex.startsWith('0x') ? stateHex.slice(2) : stateHex;
-  const bytes = hexToBytes(hex);
+  let bytes: Uint8Array;
+  try {
+    bytes = hexToBytes(hex);
+  } catch (cause) {
+    throw new AttestationVerificationError(
+      'fetch-expected-values',
+      'indexer returned a non-hex contract state',
+      { cause },
+    );
+  }
   const contractState = ContractState.deserialize(bytes);
   const ledger = attestationLedger(contractState.data);
 
+  // The vendored iterator decodes all entries eagerly. Surface a clear error
+  // (not a cryptic CompactError) if the bindings don't match the deployed
+  // contract layout. We do NOT silently skip: an empty attestations list would
+  // be wrongly read downstream as "application not registered".
   const attestations: DecodedLedger['attestations'] = [];
-  for (const [id, value] of ledger.attestations) {
-    attestations.push({ id: bytesToHex(id), value });
+  try {
+    for (const [id, value] of ledger.attestations) {
+      attestations.push({ id: bytesToHex(id), value });
+    }
+  } catch (cause) {
+    throw new AttestationVerificationError(
+      'fetch-expected-values',
+      'failed to decode on-chain attestations (contract/bindings version mismatch?)',
+      { cause },
+    );
   }
 
   // The revocations map is absent on contracts deployed before it existed;
@@ -119,18 +140,4 @@ export class GraphQlContractStateSource implements ContractStateSource {
 
     return decodeLedgerFromStateHex(stateHex);
   }
-}
-
-function hexToBytes(hex: string): Uint8Array {
-  if (hex.length % 2 !== 0 || /[^0-9a-fA-F]/.test(hex)) {
-    throw new AttestationVerificationError(
-      'fetch-expected-values',
-      'indexer returned a non-hex contract state',
-    );
-  }
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return out;
 }

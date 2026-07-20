@@ -6,6 +6,7 @@ import {
   NotRegisteredError,
   RealLedgerClient,
   decodeLedgerFromStateHex,
+  toMeasurementRecord,
   type ContractStateSource,
   type DecodedLedger,
 } from '../src/index.js';
@@ -147,5 +148,23 @@ describe('decodeLedgerFromStateHex (captured preprod state)', () => {
     expect(Object.keys(record.pcrs).sort((a, b) => Number(a) - Number(b))).toEqual([
       '0', '1', '2', '3', '4', '12', '13',
     ].sort((a, b) => Number(a) - Number(b)));
+    // The active registration stores the raw tee_attestation response, so the
+    // blob is classified raw-sev-snp and the top-level policy fields are null
+    // (derived from the report in phase 3) — surfaced via `format`, not silent.
+    expect(record.policy.format).toBe('raw-sev-snp');
+    expect(record.policy.launchMeasurement).toBeNull();
+    expect(record.policy.imageId).toBeNull();
+  });
+
+  it('classifies a bare-policy blob and extracts its expected values', () => {
+    const ledger = decodeLedgerFromStateHex(stateHex);
+    // The old "Midnight City Simulation" 319-byte entries store a bare policy.
+    const bare = ledger.attestations
+      .map((e) => toMeasurementRecord(e))
+      .find((r) => r.policy.format === 'bare-policy');
+    expect(bare).toBeDefined();
+    expect(bare!.policy.launchMeasurement).toMatch(/^[0-9a-f]+$/);
+    expect(bare!.policy.imageId).not.toBeNull();
+    expect(typeof bare!.policy.microcodeSvn).toBe('number');
   });
 });

@@ -2,6 +2,7 @@ import { bytesToHex } from '../../pcr15.js';
 import { REGISTERED_PCR_INDICES } from '../../types.js';
 import type {
   AppDetails,
+  AttestationBlobFormat,
   AttestationPolicy,
   HexString,
   MeasurementRecord,
@@ -53,6 +54,13 @@ function parseJsonObject(bytes: Uint8Array): Record<string, unknown> {
   }
 }
 
+/** Copy of a fixed-size buffer with trailing zero-padding removed. */
+function trimTrailingZeros(bytes: Uint8Array): Uint8Array {
+  let end = bytes.length;
+  while (end > 0 && bytes[end - 1] === 0) end--;
+  return bytes.slice(0, end);
+}
+
 function asString(v: unknown): string | null {
   return typeof v === 'string' ? v : null;
 }
@@ -70,12 +78,33 @@ export function extractPcrs(extraPcrs: Uint8Array): PcrBank {
   return bank;
 }
 
+/** Classify the on-chain attestation blob so consumers know where values live. */
+function classifyBlob(raw: Record<string, unknown>): AttestationBlobFormat {
+  if ('launch_measurement' in raw || 'imageId' in raw) return 'bare-policy';
+  if ('maa_resp' in raw) return 'maa';
+  const inner = raw['attestation'];
+  const innerIsRawSnp =
+    inner !== null && typeof inner === 'object' &&
+    (inner as { mode?: unknown }).mode === 'raw_sev_snp';
+  if (innerIsRawSnp || ('attestation' in raw && 'msg' in raw && 'sig' in raw)) {
+    return 'raw-sev-snp';
+  }
+  return 'unknown';
+}
+
 function parsePolicy(raw: Record<string, unknown>): AttestationPolicy {
+  const format = classifyBlob(raw);
+  // Expected SNP values are only present at the top level of a hydrated
+  // `bare-policy` blob. For raw-sev-snp they are derived from the report in
+  // phase 3; for maa/unknown they are absent. Leaving them null with `format`
+  // set makes the absence explicit rather than silent.
+  const bare = format === 'bare-policy';
   return {
-    launchMeasurement: asString(raw['launch_measurement']),
-    imageId: asString(raw['imageId']),
-    microcodeSvn: asNumber(raw['microcode-svn']),
-    snpfwSvn: asNumber(raw['snpfw-svn']),
+    format,
+    launchMeasurement: bare ? asString(raw['launch_measurement']) : null,
+    imageId: bare ? asString(raw['imageId']) : null,
+    microcodeSvn: bare ? asNumber(raw['microcode-svn']) : null,
+    snpfwSvn: bare ? asNumber(raw['snpfw-svn']) : null,
     raw,
   };
 }
@@ -90,6 +119,16 @@ function parseAppDetails(raw: Record<string, unknown>): AppDetails {
     publicKey: asString(raw['public_key']),
     raw,
   };
+}
+
+/**
+ * Cheaply read just the application id from an entry's `app_details`, without
+ * parsing the (large) attestation blob. Lets callers filter by application
+ * before fully decoding matching entries.
+ */
+export function readApplicationId(entry: AttestationEntry): string {
+  const appDetails = parseJsonObject(entry.value.app_details);
+  return asString(appDetails['application_id']) ?? '';
 }
 
 /**
@@ -114,6 +153,8 @@ export function toMeasurementRecord(entry: AttestationEntry): MeasurementRecord 
     attestationUrl: decodeFixedString(att.attestation_url),
     tlsMode: decodeFixedString(att.tls_mode),
     appDetails,
-    attestationBlob: att.attestation,
+    // Trim the fixed Bytes<16384> zero-padding (the writer pads UTF-8 JSON),
+    // and copy so the record doesn't retain the full padded buffer.
+    attestationBlob: trimTrailingZeros(att.attestation),
   };
 }

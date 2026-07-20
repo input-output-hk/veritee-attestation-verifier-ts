@@ -170,8 +170,29 @@ export interface MeasurementRecord {
   attestationBlob: Uint8Array;
 }
 
-/** Expected values parsed from the on-chain `attestation` policy blob. */
+/**
+ * Shape of the on-chain `attestation` blob. The contract stores different
+ * envelopes across registrations, so consumers must not assume one:
+ *  - `bare-policy`  — a hydrated policy JSON with top-level `launch_measurement`,
+ *                     `imageId`, `microcode-svn`, `snpfw-svn` (older entries).
+ *  - `raw-sev-snp`  — the raw tee_attestation response `{ attestation, msg, sig, … }`;
+ *                     expected SNP values are derived by parsing the report in
+ *                     phase 3, NOT read from a top-level policy.
+ *  - `maa`          — a MAA envelope `{ maa_resp, … }`.
+ *  - `unknown`      — anything else (including binary that isn't JSON).
+ */
+export type AttestationBlobFormat = 'bare-policy' | 'raw-sev-snp' | 'maa' | 'unknown';
+
+/**
+ * Expected values parsed from the on-chain `attestation` blob. The typed
+ * fields are populated only for `format === 'bare-policy'`; for every other
+ * format they are null (by design — see {@link AttestationBlobFormat}), and
+ * `format` tells the consumer why, rather than leaving a silent gap. `raw`
+ * always holds the parsed JSON (or `{}` if the blob isn't JSON).
+ */
 export interface AttestationPolicy {
+  /** Which envelope the on-chain blob uses; determines where expected values live. */
+  format: AttestationBlobFormat;
   /** Expected launch measurement (48-byte SHA-384, hex) — `launch_measurement`. */
   launchMeasurement: HexString | null;
   /** Expected image id — `imageId`. */
@@ -180,7 +201,7 @@ export interface AttestationPolicy {
   microcodeSvn: number | null;
   /** Minimum acceptable SNP firmware SVN — `snpfw-svn`. */
   snpfwSvn: number | null;
-  /** The full policy JSON exactly as stored on-chain. */
+  /** The full policy JSON exactly as stored on-chain (or `{}` if not JSON). */
   raw: Record<string, unknown>;
 }
 

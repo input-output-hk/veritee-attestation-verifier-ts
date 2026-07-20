@@ -131,6 +131,7 @@ export function buildFixtureMeasurementRecord(): MeasurementRecord {
     version: 1,
     issuedAt: 1_780_000_000_000,
     policy: {
+      format: 'bare-policy',
       launchMeasurement: FIXTURE_LAUNCH_MEASUREMENT,
       imageId: FIXTURE_IMAGE_ID,
       microcodeSvn: 1,

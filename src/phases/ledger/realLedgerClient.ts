@@ -5,7 +5,7 @@ import {
   GraphQlContractStateSource,
   type ContractStateSource,
 } from './contractState.js';
-import { toMeasurementRecord } from './decode.js';
+import { readApplicationId, toMeasurementRecord } from './decode.js';
 
 export interface RealLedgerClientOptions {
   /** Attestation contract address to read. */
@@ -52,10 +52,11 @@ export class RealLedgerClient implements LedgerClient {
     const revokedById = new Map(revocations.map((r) => [r.id.toLowerCase(), r.value]));
     const wanted = applicationId.toLowerCase();
 
-    // Registrations for this application, newest first.
+    // Filter by application id first (cheap — only parses app_details), then
+    // fully decode just the matches; newest first.
     const matches = attestations
+      .filter((entry) => readApplicationId(entry).toLowerCase() === wanted)
       .map(toMeasurementRecord)
-      .filter((record) => record.applicationId.toLowerCase() === wanted)
       .sort((a, b) => b.issuedAt - a.issuedAt);
 
     if (matches.length === 0) {

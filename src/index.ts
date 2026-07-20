@@ -41,6 +41,7 @@ export {
 } from './phases/ledger/contractState.js';
 export {
   toMeasurementRecord,
+  readApplicationId,
   extractPcrs,
   type DecodedLedger,
   type AttestationEntry,
