@@ -1,5 +1,6 @@
 import {
   AttestationVerificationError,
+  ChannelBindingError,
   DappRevokedError,
   LocalCheckFailedError,
   WardenRejectedError,
@@ -41,8 +42,8 @@ export interface VerifierDependencies {
  * A verified session over which /prove may be called.
  *
  * Re-verification cadence is per-session, not per-request: `prove()` re-runs
- * phases 1–5 only when the pinned CA stops validating (VM rebooted → new
- * ephemeral Caddy CA) or when the session TTL elapses.
+ * phases 1–5 only when the pinned SPKI stops matching (cert rotation, e.g. VM
+ * reboot / renewal) or when the session TTL elapses.
  */
 export interface VerifiedSession {
   /** Report of the pipeline run that established the current channel. */
@@ -142,13 +143,16 @@ export class AttestationVerifier {
       return verdict;
     });
 
-    // Phase 5 — bind the TLS channel to the PCR15-attested per-boot CA.
-    const channel = await run('bind-channel', () =>
-      this.#deps.channelBinder.bind(
-        this.#config.proofServerApiUrl,
-        evidence.attestationJson.webserverRootCa,
-      ),
-    );
+    // Phase 5 — bind the TLS channel to the PCR15-attested SPKI pin.
+    const channel = await run('bind-channel', () => {
+      const apiPin = evidence.attestationJson.webserverTls.endpoints['api']?.spkiSha256;
+      if (!apiPin) {
+        throw new ChannelBindingError(
+          "attestation.json webserver_tls has no 'api' endpoint SPKI pin",
+        );
+      }
+      return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, apiPin);
+    });
 
     const report: VerificationReport = {
       phases: events,

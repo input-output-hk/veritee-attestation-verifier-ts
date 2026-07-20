@@ -30,9 +30,12 @@ import type {
  *  7. tpm-quote-pcr-digest   — TPMS_ATTEST pcrDigest covers the returned bank.
  *  8. pcrs-0-4-vs-record     — PCR 0–4 equal the on-chain record.
  *  9. pcr15-recompute        — expected_pcr15 = extend(extend(extend(0^32,
- *                              app_disk_roothash), 0^32), SHA256(webserver_rootca))
+ *                              app_disk_roothash), 0^32), SHA256(boundValue))
  *                              from attestation.json, with the roothash
- *                              cross-checked against the on-chain value.
+ *                              cross-checked against the on-chain value. Since
+ *                              the redeploy, the binding is the webserver_tls
+ *                              SPKI pin rather than a root-CA PEM — exact input
+ *                              to be confirmed here against the generator.
  *
  * Real implementation notes (Option B, pure TypeScript):
  *   - WebCrypto (crypto.subtle) for all signature verification;

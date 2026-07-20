@@ -122,13 +122,13 @@ describe('pcr15 recomputation (real, not mocked)', () => {
     await expect(computeExpectedPcr15(roothash, ca)).resolves.toBe(bytesToHex(pcr));
   });
 
-  it('changes when either the roothash or the CA changes (image substitution / MITM)', async () => {
-    const ca = new TextEncoder().encode('cert-A');
-    const base = await computeExpectedPcr15('ab'.repeat(32), ca);
-    const swappedDisk = await computeExpectedPcr15('cd'.repeat(32), ca);
-    const swappedCa = await computeExpectedPcr15('ab'.repeat(32), new TextEncoder().encode('cert-B'));
+  it('changes when either the roothash or the bound value changes (image substitution / MITM)', async () => {
+    const bound = new TextEncoder().encode('bound-A');
+    const base = await computeExpectedPcr15('ab'.repeat(32), bound);
+    const swappedDisk = await computeExpectedPcr15('cd'.repeat(32), bound);
+    const swappedBound = await computeExpectedPcr15('ab'.repeat(32), new TextEncoder().encode('bound-B'));
     expect(swappedDisk).not.toBe(base);
-    expect(swappedCa).not.toBe(base);
+    expect(swappedBound).not.toBe(base);
   });
 
   it('rejects malformed hex', () => {

@@ -34,8 +34,8 @@ export const VERIFICATION_PHASES: readonly VerificationPhase[] = [
 // ---------------------------------------------------------------------------
 
 /**
- * Response of `GET http://<vm>:8000/?nonce=<nonce>` on the Temenos
- * attestation server built with ATTESTATION_MODE=raw-sev-snp.
+ * Response of `GET https://<attestation-host>/tee_attestation?nonce=<nonce>` on
+ * the Temenos attestation server built with ATTESTATION_MODE=raw-sev-snp.
  */
 export interface RawSnpAttestationResponse {
   /** Raw 1184-byte AMD SEV-SNP attestation report. */
@@ -61,10 +61,34 @@ export interface RawSnpAttestationResponse {
  * roots trust in AMD via the SNP report and the HCLAkPub in runtime_data.
  */
 export interface AttestationJson {
-  /** Per-boot ephemeral Caddy root CA; its hash is sealed into PCR15. */
-  webserverRootCa: PemString;
+  /**
+   * TLS channel-binding descriptor. Since the servers moved to publicly-valid
+   * (Let's Encrypt) certificates, binding is by SPKI public-key pin rather
+   * than by an ephemeral root CA: the pin(s) here are sealed into PCR15, and
+   * phase 5 confirms the connection's cert SPKI matches. See {@link WebserverTls}.
+   */
+  webserverTls: WebserverTls;
   /** dm-verity root hash of the proof-server app disk. */
   applicationDiskRoothash: HexString;
+}
+
+/** The `webserver_tls` object from attestation.json (SPKI-pinning mode). */
+export interface WebserverTls {
+  /** Binding mode; currently always "spki". */
+  mode: string;
+  /** Internal Caddy host the pin was measured against. */
+  connectHost: string;
+  /** Internal Caddy port the pin was measured against. */
+  connectPort: number;
+  /** Per-role endpoint descriptors (e.g. "attestation", "api"). */
+  endpoints: Record<string, WebserverTlsEndpoint>;
+}
+
+export interface WebserverTlsEndpoint {
+  /** Public hostname of this endpoint. */
+  host: string;
+  /** SHA-256 of the endpoint certificate's SubjectPublicKeyInfo (hex). */
+  spkiSha256: HexString;
 }
 
 /** Everything gathered in phase 1 for a single verification session. */
@@ -218,15 +242,16 @@ export interface WardenVerdict {
 
 /**
  * A TLS connection to the proof-server API hostname whose presented
- * certificate chains to the attested webserver_rootca (verified inside
- * PCR15). The CA is pinned for the lifetime of this channel.
+ * certificate's SPKI matches the attested pin (verified inside PCR15). The
+ * pin is fixed for the lifetime of this channel.
  */
 export interface BoundChannel {
-  /** The CA the channel is pinned to (from attestation.json, PCR15-verified). */
-  pinnedRootCa: PemString;
+  /** SPKI SHA-256 the channel is pinned to (from attestation.json, PCR15-verified). */
+  pinnedSpkiSha256: HexString;
   /**
-   * Whether the pinned CA still validates. Returns false after the VM
-   * reboots (new ephemeral Caddy CA) — the signal to re-run phases 1–5.
+   * Whether the pinned SPKI still matches the connection's certificate.
+   * Returns false after the cert rotates (e.g. VM reboot / renewal) — the
+   * signal to re-run phases 1–5.
    */
   isUsable(): Promise<boolean>;
   /** POST /prove over the pinned connection (never /prove-tx). */
@@ -259,7 +284,7 @@ export type PhaseListener = (event: PhaseEvent) => void;
 
 /** Static configuration; trust anchors here are shipped in Lace, never fetched. */
 export interface VerifierConfig {
-  /** e.g. "http://<vm>:8000" — Temenos attestation server (raw mode). */
+  /** e.g. "https://attestation.<domain>/tee_attestation" — raw-mode report endpoint. */
   attestationServerUrl: string;
   /** Caddy-served attestation.json URL (attestation hostname). */
   attestationJsonUrl: string;
@@ -279,7 +304,7 @@ export interface VerifierConfig {
   wardenTlsCertificate: PemString;
   /**
    * Session TTL in milliseconds. A verified session re-runs phases 1–5 when
-   * the TTL elapses, even if the pinned CA still validates. Default: 1 hour.
+   * the TTL elapses, even if the pinned SPKI still matches. Default: 1 hour.
    */
   sessionTtlMs?: number;
 }

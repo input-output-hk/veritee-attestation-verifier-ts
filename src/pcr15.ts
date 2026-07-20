@@ -4,15 +4,23 @@ import type { HexString } from './types.js';
  * PCR15 recomputation (step 3.6 of the design document).
  *
  * PCR15 is not a static golden value — it is derived per boot from the app
- * disk root hash and the ephemeral Caddy root CA:
+ * disk root hash and a hash of the webserver TLS binding value:
  *
  *   expected_pcr15 = extend(extend(extend(0^32, app_disk_roothash), 0^32),
- *                           SHA256(webserver_rootca))
+ *                           SHA256(boundValue))
  *
  * where extend(pcr, data) = SHA-256(pcr || data).
  *
- * This module is real (not mocked): it is trivially pure and lets the Lace
- * team validate PCR15 handling against fixtures immediately.
+ * NOTE (server redeploy, 2026-07): the webserver binding moved from an
+ * ephemeral root-CA PEM (`webserver_rootca`) to an SPKI public-key pin
+ * (`webserver_tls`). The exact third input and whether it is pre-hashed must
+ * be re-confirmed against the redeployed attestation-generator before this is
+ * wired into the real LocalVerifier — that reconciliation is tracked in phase
+ * 3 (issue #3). The extend structure below is unchanged; only the third input
+ * needs pinning down.
+ *
+ * This module is pure (not mocked) and lets the Lace team validate the extend
+ * chain against fixtures immediately.
  */
 
 export function hexToBytes(hex: HexString): Uint8Array {
@@ -52,17 +60,18 @@ export async function extendPcr(pcr: Uint8Array, data: Uint8Array): Promise<Uint
  * @param applicationDiskRoothash dm-verity root hash (32 bytes, hex) from
  *   attestation.json — must already be cross-checked against the on-chain
  *   record by the caller.
- * @param webserverRootCa the raw bytes hashed into PCR15 by the Temenos OS
- *   (the webserver_rootca exactly as served in attestation.json).
+ * @param boundValue the raw bytes whose SHA-256 is extended into PCR15 by the
+ *   Temenos OS. See the module note: the source of these bytes changed with
+ *   the server redeploy and is being reconciled in phase 3 (issue #3).
  */
 export async function computeExpectedPcr15(
   applicationDiskRoothash: HexString,
-  webserverRootCa: Uint8Array,
+  boundValue: Uint8Array,
 ): Promise<HexString> {
   const zero32 = new Uint8Array(32);
   let pcr: Uint8Array = new Uint8Array(32);
   pcr = await extendPcr(pcr, hexToBytes(applicationDiskRoothash));
   pcr = await extendPcr(pcr, zero32);
-  pcr = await extendPcr(pcr, await sha256(webserverRootCa));
+  pcr = await extendPcr(pcr, await sha256(boundValue));
   return bytesToHex(pcr);
 }

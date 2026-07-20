@@ -18,13 +18,8 @@ import type {
 const hexOf = (byte: number, len: number): HexString =>
   byte.toString(16).padStart(2, '0').repeat(len);
 
-/** Placeholder PEM; a real per-boot Caddy root CA in production. */
-export const FIXTURE_WEBSERVER_ROOT_CA: PemString = [
-  '-----BEGIN CERTIFICATE-----',
-  'TU9DSy1DQUREWS1FUEhFTUVSQUwtUk9PVC1DQS1QTEFDRUhPTERFUg==',
-  '-----END CERTIFICATE-----',
-  '',
-].join('\n');
+/** Placeholder SPKI SHA-256 pin shared by the attestation + api endpoints. */
+export const FIXTURE_SPKI_SHA256: HexString = hexOf(0x38, 32);
 
 /** Placeholder PEM for the VCEK leaf returned by the VM (via Azure THIM). */
 export const FIXTURE_VCEK: PemString = [
@@ -65,7 +60,15 @@ const STATIC_PCRS: PcrBank = {
 };
 
 export const FIXTURE_ATTESTATION_JSON: AttestationJson = {
-  webserverRootCa: FIXTURE_WEBSERVER_ROOT_CA,
+  webserverTls: {
+    mode: 'spki',
+    connectHost: 'caddy-in-constrained-attestation-generator-network',
+    connectPort: 443,
+    endpoints: {
+      attestation: { host: 'attestation.mock.local', spkiSha256: FIXTURE_SPKI_SHA256 },
+      api: { host: 'api.mock.local', spkiSha256: FIXTURE_SPKI_SHA256 },
+    },
+  },
   applicationDiskRoothash: FIXTURE_APP_DISK_ROOTHASH,
 };
 
@@ -124,9 +127,9 @@ export function buildFixtureExpectedValues(): ExpectedValues {
 
 /** A ready-to-use config for wiring the mocked pipeline in Lace. */
 export const FIXTURE_CONFIG: VerifierConfig = {
-  attestationServerUrl: 'http://mock-proof-server.local:8000',
-  attestationJsonUrl: 'https://attest.mock-proof-server.local/attestation.json',
-  proofServerApiUrl: 'https://api.mock-proof-server.local',
+  attestationServerUrl: 'https://attestation.mock.local/tee_attestation',
+  attestationJsonUrl: 'https://attestation.mock.local/attestation.json',
+  proofServerApiUrl: 'https://api.mock.local',
   wardenUrl: 'https://warden.mock.local',
   dappId: FIXTURE_DAPP_ID,
   attestationContractAddress: '0200mockattestationcontractaddress',

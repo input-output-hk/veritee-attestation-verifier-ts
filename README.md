@@ -12,11 +12,11 @@ Six phases per session, run in order by `AttestationVerifier`:
 
 | # | Phase | Interface | What the real implementation does |
 |---|-------|-----------|------------------------------------|
-| 1 | `obtain-evidence` | `EvidenceProvider` | `GET http://<vm>:8000/?nonce=<fresh nonce>` → `{ report, vcek, runtime_data }`; fetch Caddy-served `attestation.json` (`webserver_rootca`, `application_disk_roothash`) |
+| 1 | `obtain-evidence` | `EvidenceProvider` | `GET https://<attestation-host>/tee_attestation?nonce=<fresh nonce>` → `{ report, vcek, runtime_data }` (+ quote); fetch `attestation.json` (`webserver_tls` SPKI pins, `application_disk_roothash`) |
 | 2 | `fetch-expected-values` | `LedgerClient` | Query the attestation contract (via indexer) for the registered measurement record; check the revocation map for the `dapp_id` |
 | 3 | `verify-locally` | `LocalVerifier` | Nine hard-failure checks rooted in the shipped AMD ARK/ASK — see below |
 | 4 | `warden-verify` | `WardenClient` | `POST /dapps/verify_attestation` (defense-in-depth; writes an on-chain record, hence per-session cadence) |
-| 5 | `bind-channel` | `ChannelBinder` | Open TLS to the proof-server API hostname; presented cert must chain to the attested `webserver_rootca` (the CA hashed into PCR15); pin it for the session |
+| 5 | `bind-channel` | `ChannelBinder` | Open TLS to the proof-server API hostname; the presented cert's SPKI must match the attested pin (sealed in PCR15); pin it for the session |
 | 6 | `prove` | `BoundChannel.prove()` | `POST /prove` (never `/prove-tx`) over the pinned connection |
 
 Phase 3 checks (`LocalCheckId`), in order:
@@ -29,9 +29,9 @@ Phase 3 checks (`LocalCheckId`), in order:
 6. `tpm-quote-signature` — quote signature verifies against the AK
 7. `tpm-quote-pcr-digest` — quote's PCR digest covers the returned PCR bank
 8. `pcrs-0-4-vs-record` — PCR 0–4 equal the on-chain record
-9. `pcr15-recompute` — `extend(extend(extend(0³², app_disk_roothash), 0³²), SHA256(webserver_rootca))` matches quoted PCR15, roothash cross-checked on-chain
+9. `pcr15-recompute` — `extend(extend(extend(0³², app_disk_roothash), 0³²), SHA256(boundValue))` matches quoted PCR15, roothash cross-checked on-chain. Since the server redeploy the bound value is the `webserver_tls` SPKI pin (was a root-CA PEM); the exact input is being reconciled in issue #3.
 
-**Re-verification cadence is per-session, not per-request**: `session.prove()` transparently re-runs phases 1–5 only when the pinned CA stops validating (VM rebooted → new ephemeral Caddy CA) or the session TTL elapses.
+**Re-verification cadence is per-session, not per-request**: `session.prove()` transparently re-runs phases 1–5 only when the pinned SPKI stops matching (cert rotation, e.g. VM reboot / renewal) or the session TTL elapses.
 
 ## Usage from Lace
 
@@ -86,28 +86,27 @@ deps.channelBinder.channels[0].simulateReboot();   // mid-session CA rotation
 import { RawSnpEvidenceProvider } from '@midnight-ntwrk/temenos-attestation-verifier';
 
 const evidenceProvider = new RawSnpEvidenceProvider({
-  host: 'attestation-endpoint.api.mydapp.midnight.io',
-  // fetchImpl?: supply a transport for your runtime (see TLS note below)
+  host: 'attestation.proofserver.wastedp.io',
+  // fetchImpl?: supply a transport for your runtime (optional; see TLS note below)
 });
 ```
 
-From one `host` it derives the two live endpoints — `http://<host>:8000/?nonce=…` (the raw
-SEV-SNP report `{ report, vcek, runtime_data }` plus the TPM quote `msg`/`sig`/`pcr`) and
-`https://<host>/attestation.json` (`webserver_rootca` + `application_disk_roothash`). It decodes
-them into `AttestationEvidence`, preserving `runtime_data` byte-exact (phase 3 checks
+From one attestation `host` it derives the two HTTPS endpoints — `https://<host>/tee_attestation?nonce=…`
+(the raw SEV-SNP report `{ report, vcek, runtime_data }` plus the TPM quote `msg`/`sig`/`pcr`) and
+`https://<host>/attestation.json` (`webserver_tls` SPKI pins + `application_disk_roothash`). It
+decodes them into `AttestationEvidence`, preserving `runtime_data` byte-exact (phase 3 checks
 `report_data == SHA-256(runtime_data)`) and keeping `vcek` as a PEM string. It verifies nothing —
 that is phase 3. Both `reportUrl` and `attestationJsonUrl` can be overridden if the real
 deployment splits hosts/ports.
 
-**TLS note:** `attestation.json` is served by Caddy under a **self-signed per-boot CA** — trust in
-it is established cryptographically via PCR15 (phase 3), not by the transport. So phase 1 fetches
-it with certificate verification disabled **by default only for the derived Caddy endpoint**: if
-you override `attestationJsonUrl`, verification stays on unless you pass `insecureTls: true`
-explicitly, so pointing at a public host can't silently drop TLS. The skip is honored via an
-`undici` dispatcher **when undici is importable**; in runtimes where it isn't (many
-browser/renderer contexts), supply a `fetchImpl` that skips verification for this host. Drop-in
-recipe used by the live smoke test in `test/`: a `fetch` shelling to `curl -k`. Call
-`provider.close()` when discarding a provider to release the undici connection pool.
+**TLS note:** the attestation and API hosts now present **publicly-valid (Let's Encrypt)
+certificates**, so a normal browser/Node `fetch` verifies them and no custom transport is needed —
+this is what unblocked verifying directly from the browser. The attestation→connection binding is
+carried by the `webserver_tls` SPKI pin (sealed into PCR15, checked in phase 5), not by the
+transport CA. `insecureTls` therefore defaults to **`false`**; set it to `true` only for a dev
+deployment still serving a self-signed cert (honored via an `undici` dispatcher under Node, ignored
+elsewhere). If you do use `insecureTls`, call `provider.close()` when discarding a provider to
+release the undici connection pool.
 
 ## Roadmap to real implementations (per phase)
 
@@ -120,7 +119,7 @@ recipe used by the live smoke test in `test/`: a `fetch` shelling to `curl -k`. 
   - fixed-offset parsing of the 1184-byte SNP report;
   - unit tests against static vectors captured from a live raw-mode VM (and CRL handling for AMD KDS revocation).
 - **Phase 4** — HTTPS POST to the Warden with the shipped pinned certificate.
-- **Phase 5** — needs a transport hook: browser/Electron `fetch` cannot pin a custom root CA, so in Lace this lands in the Electron main process (Node `https.Agent` with `ca: attestedRootCa`) exposed over IPC. This is the main integration decision to settle with the Lace team.
+- **Phase 5** — SPKI-pin the API connection: the servers present publicly-valid certs (so the TLS handshake succeeds in a plain browser fetch), and binding is confirming the peer cert's SPKI SHA-256 equals the attested pin from `webserver_tls`. Reading the peer cert's public key from a renderer is the open integration question (Electron main process, or a platform TLS hook) — to settle with the Lace team (issue #5).
 
 Trust anchors (AMD ARK/ASK roots, attestation contract address + indexer, pinned Warden TLS cert) are **shipped in Lace** via `VerifierConfig`, never fetched from the VM at runtime.
 
