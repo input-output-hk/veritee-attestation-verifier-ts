@@ -28,14 +28,14 @@ const CONFIG = {
 
 const CONFIG_FIELDS: { key: keyof typeof CONFIG; label: string }[] = [
   { key: 'attestationHost', label: 'Proof Server Attestation Host' },
-  { key: 'applicationId', label: 'Application ID (SHA-256 of app key)' },
-  { key: 'attestationContractAddress', label: 'Attestation contract address' },
-  { key: 'indexerUrl', label: 'Indexer (GraphQL)' },
+  { key: 'applicationId', label: 'Proof Server Application ID (SHA-256 of app key)' },
+  { key: 'attestationContractAddress', label: 'Temenos smart contract address' },
+  { key: 'indexerUrl', label: 'Midnight Indexer (GraphQL)' },
 ];
 
 type PhaseId = 'obtain-evidence' | 'fetch-expected-values' | 'verify-locally';
 const PHASES: { id: PhaseId; label: string; sub: string }[] = [
-  { id: 'obtain-evidence', label: '1 · Obtain evidence', sub: 'GET /tee_attestation + attestation.json (live, cross-origin)' },
+  { id: 'obtain-evidence', label: '1 · Obtain attestation evidence', sub: 'GET /tee_attestation + attestation.json (live, cross-origin)' },
   { id: 'fetch-expected-values', label: '2 · Fetch expected values', sub: 'resolve on-chain registration (indexer + compact-runtime WASM)' },
   { id: 'verify-locally', label: '3 · Verify locally (AMD-rooted)', sub: 'nine checks — WebCrypto (ECDSA/RSA) + pkijs' },
 ];
