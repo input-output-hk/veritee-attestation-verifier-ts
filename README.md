@@ -76,10 +76,11 @@ deps.channelBinder.channels[0].simulateReboot();   // mid-session CA rotation
 | Types, phase interfaces, errors, orchestration & session lifecycle | **Real** — stable to integrate against |
 | **Phase 1 — `RawSnpEvidenceProvider`** (fetch + parse VM evidence) | **Real** (issue #1) |
 | **Phase 2 — `RealLedgerClient`** (resolve on-chain registration) | **Real** (issue #2) |
+| **Phase 3 — `RealLocalVerifier`** checks 1–5 (SNP report, VCEK chain, bindings, report fields) | **Real** (issue #3a); checks 6–9 mocked pending 3b |
 | PCR15 recomputation (`computeExpectedPcr15`, `extendPcr`) | **Real** (pure WebCrypto SHA-256) |
 | Nonce generation | **Real** (`crypto.getRandomValues`) |
 | attestation.json ↔ on-chain roothash cross-check | **Real** (inside the mock verifier) |
-| Everything else (SNP chain, TPM quote, Warden, TLS pinning) | **Mocked** |
+| Everything else (TPM quote, PCR checks, Warden, TLS pinning) | **Mocked** |
 
 ### Phase 1 — obtaining evidence (real)
 
@@ -137,12 +138,10 @@ transport-bound phases.
 
 - **Phase 1** — ✅ done (`RawSnpEvidenceProvider`, issue #1).
 - **Phase 2** — ✅ done (`RealLedgerClient`, issue #2).
-- **Phase 3** — the bulk of the work (Option B of the design doc):
-  - WebCrypto (`crypto.subtle`) for all signatures — ECDSA P-384 for the SNP/VCEK chain, `RSASSA-PKCS1-v1_5` for the AK quote signature; no custom crypto;
-  - manual `TPMS_ATTEST` parser with `DataView` against TPM 2.0 Library Spec Part 2 (no generic binary-blob libraries);
-  - [`pkijs`](https://github.com/PeculiarVentures/PKI.js) for X.509/ASN.1 (VCEK chain validation against the shipped ARK/ASK);
-  - fixed-offset parsing of the 1184-byte SNP report;
-  - unit tests against static vectors captured from a live raw-mode VM (and CRL handling for AMD KDS revocation).
+- **Phase 3** — Option B of the design doc, staged:
+  - **3a (done, `RealLocalVerifier` checks 1–5)** — fixed-offset `DataView` parser for the 1184-byte SNP report; ECDSA-P384/SHA-384 report-signature verify via WebCrypto; VCEK→shipped-ARK/ASK chain + VCEK↔report (HWID/TCB) binding via [`pkijs`](https://github.com/PeculiarVentures/PKI.js); report_data↔runtime_data binding; canonical nonce freshness; HCLAkPub extraction; report-fields-vs-record (handles both `bare-policy` and `raw-sev-snp` on-chain blobs).
+  - **3b (pending, checks 6–9)** — manual `TPMS_ATTEST`/`TPMT_SIGNATURE` parsers (TPM 2.0 spec Part 2); RSASSA-PKCS1-v1_5 quote-signature verify against the HCLAkPub; pcr-digest coverage; PCR 0–4 vs record; PCR15 recompute (`computeExpectedPcr15` with the canonical `webserver_tls` bound value, confirmed against live data).
+  - Follow-up: AMD KDS CRL / revocation checking (deferred).
 - **Phase 4** — HTTPS POST to the Warden with the shipped pinned certificate.
 - **Phase 5** — SPKI-pin the API connection: the servers present publicly-valid certs (so the TLS handshake succeeds in a plain browser fetch), and binding is confirming the peer cert's SPKI SHA-256 equals the attested pin from `webserver_tls`. Reading the peer cert's public key from a renderer is the open integration question (Electron main process, or a platform TLS hook) — to settle with the Lace team (issue #5).
 
