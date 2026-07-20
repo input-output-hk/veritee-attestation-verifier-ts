@@ -29,6 +29,24 @@ export {
   type RawSnpEvidenceProviderOptions,
 } from './phases/evidence.js';
 export type { LedgerClient } from './phases/expectedValues.js';
+export {
+  RealLedgerClient,
+  type RealLedgerClientOptions,
+} from './phases/ledger/realLedgerClient.js';
+export {
+  GraphQlContractStateSource,
+  decodeLedgerFromStateHex,
+  type ContractStateSource,
+  type GraphQlContractStateSourceOptions,
+} from './phases/ledger/contractState.js';
+export {
+  toMeasurementRecord,
+  readApplicationId,
+  extractPcrs,
+  type DecodedLedger,
+  type AttestationEntry,
+  type RevocationEntry,
+} from './phases/ledger/decode.js';
 export type { LocalVerifier } from './phases/localVerify.js';
 export type { WardenClient } from './phases/warden.js';
 export type { ChannelBinder } from './phases/channel.js';

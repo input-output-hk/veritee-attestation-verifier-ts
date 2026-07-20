@@ -64,19 +64,19 @@ export class MockEvidenceProvider implements EvidenceProvider {
 
 export class MockLedgerClient implements LedgerClient {
   #latencyMs: number;
-  /** Flip to simulate the dapp_id appearing in the revocation map. */
+  /** Flip to simulate every registration under the application being revoked. */
   simulateRevoked = false;
 
   constructor(options: MockOptions = {}) {
     this.#latencyMs = options.latencyMs ?? 25;
   }
 
-  async fetchExpectedValues(dappId: string): Promise<ExpectedValues> {
+  async fetchExpectedValues(applicationId: HexString): Promise<ExpectedValues> {
     await delay(this.#latencyMs);
     const values = buildFixtureExpectedValues();
-    values.record.dappId = dappId;
+    values.record.applicationId = applicationId;
     if (this.simulateRevoked) {
-      values.revocation = { revoked: true, reason: 'mock: deployment revoked' };
+      values.revocation = { revoked: true, reason: 'mock: all registrations revoked' };
     }
     return values;
   }
@@ -134,7 +134,7 @@ export class MockWardenClient implements WardenClient {
     this.#latencyMs = options.latencyMs ?? 25;
   }
 
-  async verifyAttestation(_dappId: string, _evidence: AttestationEvidence): Promise<WardenVerdict> {
+  async verifyAttestation(_registrationId: string, _evidence: AttestationEvidence): Promise<WardenVerdict> {
     await delay(this.#latencyMs);
     if (this.simulateRejection) {
       return { verified: false, detail: 'mock: reproducibility check failed' };

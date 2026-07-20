@@ -120,45 +120,107 @@ export interface TpmQuote {
 /** PCR index → SHA-256 PCR value. */
 export type PcrBank = Partial<Record<number, HexString>>;
 
-/** PCR indices packed into the on-chain measurement record. */
-export const REGISTERED_PCR_INDICES = [0, 1, 2, 3, 4, 12, 13, 15] as const;
+/**
+ * PCR indices packed into the on-chain record's `extra_pcrs` (Bytes<224> =
+ * 7 × 32). PCR15 is NOT stored — it is per-boot dynamic and recomputed in
+ * phase 3 from attestation.json.
+ */
+export const REGISTERED_PCR_INDICES = [0, 1, 2, 3, 4, 12, 13] as const;
 
 // ---------------------------------------------------------------------------
 // Phase 2 — expected values from the ledger
 // ---------------------------------------------------------------------------
 
 /**
- * Measurement record written on-chain by the Warden at registration (P5).
- * This is the source of expected values for Lace — never the Warden itself.
+ * A registration's measurement record, decoded from the on-chain `Attestation`
+ * struct (temenos-smart-contracts, feat/tls_mode). This — not the Warden — is
+ * the source of expected values for Lace.
  */
 export interface MeasurementRecord {
-  dappId: string;
-  /** Raw SNP report captured at registration. */
-  snpReport: Uint8Array;
-  /** Expected launch measurement (48-byte SHA-384, hex). */
-  launchMeasurement: HexString;
-  /** Expected image id. */
-  imageId: HexString;
-  /** Minimum acceptable microcode SVN. */
-  minMicrocodeSvn: number;
-  /** Minimum acceptable SNP firmware SVN. */
-  minSnpFwSvn: number;
-  /** Golden PCR values for indices [0,1,2,3,4,12,13,15]. */
-  pcrs: PcrBank;
-  /** Registered dm-verity root hash of the app disk. */
-  applicationDiskRoothash: HexString;
-  /** Registered policy (security intent, e.g. debug-allowed: false). */
+  /** 32-byte on-chain entry id (hex) — the key in the `attestations` map. */
+  registrationId: HexString;
+  /**
+   * SHA-256 of the dapp's temenos_app_key (hex), from `app_details`. Groups an
+   * application's registrations; Lace ships this baked in and looks up by it.
+   */
+  applicationId: HexString;
+  /** On-chain record version. */
+  version: number;
+  /** When this registration was written on-chain (ms since epoch). */
+  issuedAt: number;
+  /** Expected policy parsed from the on-chain `attestation` blob. */
   policy: AttestationPolicy;
+  /** Golden PCR values for indices [0,1,2,3,4,12,13] (PCR15 is dynamic). */
+  pcrs: PcrBank;
+  /** Registered dm-verity root hash of the app disk (`application_root_hash`). */
+  applicationDiskRoothash: HexString;
+  /** SHA-256 of the policy document (`maa_hash`). */
+  policyHash: HexString;
+  /** SHA-256 of the PCRs document (`pcrs_hash`). */
+  pcrsHash: HexString;
+  /** SHA-256 of `app_details` (`app_hash`). */
+  appHash: HexString;
+  /** Public URL the runtime attestation is fetched from (`attestation_url`); may be empty. */
+  attestationUrl: string;
+  /** TLS mode: "internal" | "acme" | "azure_vault" (may be empty on older entries). */
+  tlsMode: string;
+  /** App metadata parsed from the on-chain `app_details` JSON. */
+  appDetails: AppDetails;
+  /** The raw `attestation` blob bytes exactly as stored on-chain. */
+  attestationBlob: Uint8Array;
 }
 
+/**
+ * Shape of the on-chain `attestation` blob. The contract stores different
+ * envelopes across registrations, so consumers must not assume one:
+ *  - `bare-policy`  — a hydrated policy JSON with top-level `launch_measurement`,
+ *                     `imageId`, `microcode-svn`, `snpfw-svn` (older entries).
+ *  - `raw-sev-snp`  — the raw tee_attestation response `{ attestation, msg, sig, … }`;
+ *                     expected SNP values are derived by parsing the report in
+ *                     phase 3, NOT read from a top-level policy.
+ *  - `maa`          — a MAA envelope `{ maa_resp, … }`.
+ *  - `unknown`      — anything else (including binary that isn't JSON).
+ */
+export type AttestationBlobFormat = 'bare-policy' | 'raw-sev-snp' | 'maa' | 'unknown';
+
+/**
+ * Expected values parsed from the on-chain `attestation` blob. The typed
+ * fields are populated only for `format === 'bare-policy'`; for every other
+ * format they are null (by design — see {@link AttestationBlobFormat}), and
+ * `format` tells the consumer why, rather than leaving a silent gap. `raw`
+ * always holds the parsed JSON (or `{}` if the blob isn't JSON).
+ */
 export interface AttestationPolicy {
-  debugAllowed: boolean;
-  /** Additional policy fields from policy.json, kept open for now. */
-  [key: string]: unknown;
+  /** Which envelope the on-chain blob uses; determines where expected values live. */
+  format: AttestationBlobFormat;
+  /** Expected launch measurement (48-byte SHA-384, hex) — `launch_measurement`. */
+  launchMeasurement: HexString | null;
+  /** Expected image id — `imageId`. */
+  imageId: HexString | null;
+  /** Minimum acceptable microcode SVN — `microcode-svn`. */
+  microcodeSvn: number | null;
+  /** Minimum acceptable SNP firmware SVN — `snpfw-svn`. */
+  snpfwSvn: number | null;
+  /** The full policy JSON exactly as stored on-chain (or `{}` if not JSON). */
+  raw: Record<string, unknown>;
+}
+
+/** App metadata from the on-chain `app_details` JSON. */
+export interface AppDetails {
+  name: string | null;
+  description: string | null;
+  deploymentUrl: string | null;
+  applicationId: string | null;
+  attestationDomainName: string | null;
+  publicKey: string | null;
+  /** The full app_details JSON exactly as stored on-chain. */
+  raw: Record<string, unknown>;
 }
 
 export interface RevocationStatus {
   revoked: boolean;
+  /** On-chain revocation time (ms since epoch), when revoked. */
+  revokedAt?: number;
   reason?: string;
 }
 
@@ -286,7 +348,7 @@ export type PhaseListener = (event: PhaseEvent) => void;
  * Static configuration; trust anchors here are shipped in Lace, never fetched.
  *
  * Two kinds of fields live here: those the `AttestationVerifier` orchestrator
- * reads directly (`dappId`, `amdRootCertificates`, `proofServerApiUrl`,
+ * reads directly (`applicationId`, `amdRootCertificates`, `proofServerApiUrl`,
  * `sessionTtlMs`), and those that are inputs for constructing the phase
  * dependencies — consumed by the corresponding provider factory (e.g.
  * `RawSnpEvidenceProvider.fromConfig` reads `attestationHost`), not by the
@@ -304,11 +366,14 @@ export interface VerifierConfig {
   proofServerApiUrl: string;
   /** Warden base URL (input for the WardenClient). */
   wardenUrl: string;
-  /** The proof server's dapp id on the attestation contract. */
-  dappId: string;
+  /**
+   * The application id (hex `SHA256(temenos_app_key)`) baked into Lace. Phase 2
+   * resolves the latest non-revoked registration grouped under it on-chain.
+   */
+  applicationId: HexString;
   /** Attestation contract address (input for the LedgerClient). */
   attestationContractAddress: string;
-  /** Indexer endpoint used to query the attestation contract (input for the LedgerClient). */
+  /** Indexer GraphQL endpoint used to query the attestation contract (LedgerClient). */
   indexerUrl: string;
   /** AMD KDS root certificates (ARK/ASK), shipped in the Lace binary. */
   amdRootCertificates: PemString[];

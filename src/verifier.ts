@@ -110,11 +110,11 @@ export class AttestationVerifier {
       () => `nonce=${nonce.slice(0, 16)}…`,
     );
 
-    // Phase 2 — fetch the on-chain measurement record; hard-fail on revocation.
+    // Phase 2 — resolve the latest non-revoked registration for the application.
     const expected = await run('fetch-expected-values', async () => {
-      const values = await this.#deps.ledgerClient.fetchExpectedValues(this.#config.dappId);
+      const values = await this.#deps.ledgerClient.fetchExpectedValues(this.#config.applicationId);
       if (values.revocation.revoked) {
-        throw new DappRevokedError(this.#config.dappId, values.revocation.reason);
+        throw new DappRevokedError(this.#config.applicationId, values.revocation.reason);
       }
       return values;
     });
@@ -136,9 +136,12 @@ export class AttestationVerifier {
       return result;
     }, (r) => `${r.checks.length} checks passed`);
 
-    // Phase 4 — Warden defense-in-depth.
+    // Phase 4 — Warden defense-in-depth, against the resolved registration.
     const wardenVerdict = await run('warden-verify', async () => {
-      const verdict = await this.#deps.wardenClient.verifyAttestation(this.#config.dappId, evidence);
+      const verdict = await this.#deps.wardenClient.verifyAttestation(
+        expected.record.registrationId,
+        evidence,
+      );
       if (!verdict.verified) {
         throw new WardenRejectedError(verdict.detail);
       }

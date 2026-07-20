@@ -25,14 +25,28 @@ export class LocalCheckFailedError extends AttestationVerificationError {
   }
 }
 
-/** The dapp_id is present in the ledger's revocation map (phase 2). */
+/**
+ * The application's active registration is revoked — i.e. there is no
+ * non-revoked registration under the application id (phase 2).
+ */
 export class DappRevokedError extends AttestationVerificationError {
-  constructor(dappId: string, reason?: string) {
+  constructor(applicationId: string, reason?: string) {
     super(
       'fetch-expected-values',
-      `dapp '${dappId}' is revoked${reason ? `: ${reason}` : ''}`,
+      `application '${applicationId}' has no non-revoked registration${reason ? `: ${reason}` : ''}`,
     );
     this.name = 'DappRevokedError';
+  }
+}
+
+/** No registration exists on-chain under the application id (phase 2). */
+export class NotRegisteredError extends AttestationVerificationError {
+  constructor(applicationId: string) {
+    super(
+      'fetch-expected-values',
+      `no on-chain registration found for application '${applicationId}'`,
+    );
+    this.name = 'NotRegisteredError';
   }
 }
 
