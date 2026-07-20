@@ -22,7 +22,7 @@ const tee = JSON.parse(
 };
 const attestationJson = JSON.parse(
   readFileSync(fileURLToPath(new URL('./fixtures/attestation.json', import.meta.url)), 'utf8'),
-) as { webserver_tls: unknown; application_disk_roothash: string };
+) as { webserver_tls: unknown; application_disk_roothash: string; cert_chain: string[] };
 
 // The tee_attestation fixture was captured with nonce = "ab" repeated 32 times.
 const NONCE = 'ab'.repeat(32);
@@ -178,9 +178,16 @@ describe('RealLocalVerifier — negative vectors', () => {
     expect(check(checks, 'report-data-binding').status).toBe('failed');
   });
 
-  it('a chain missing the ASK intermediate fails to validate', async () => {
-    // Ship only the ARK (no ASK intermediate) → VCEK cannot be chained to it.
-    const { checks } = await new RealLocalVerifier().verify(buildEvidence(), buildExpected(), amdRoots.slice(1));
+  it('shipping only the ARK still validates (response ASK used as intermediate)', async () => {
+    const arkOnly = amdRoots.slice(1); // [ARK]
+    const { checks } = await new RealLocalVerifier().verify(buildEvidence(), buildExpected(), arkOnly);
+    expect(check(checks, 'snp-signature-chain').status).toBe('passed');
+  });
+
+  it('an unrelated (non-AMD) trust anchor fails the chain', async () => {
+    // A genuine but unrelated CA (Azure vTPM cert) is not in the VCEK's path.
+    const wrongAnchor = attestationJson.cert_chain[attestationJson.cert_chain.length - 1]!;
+    const { checks } = await new RealLocalVerifier().verify(buildEvidence(), buildExpected(), [wrongAnchor]);
     expect(check(checks, 'snp-signature-chain').status).toBe('failed');
   });
 

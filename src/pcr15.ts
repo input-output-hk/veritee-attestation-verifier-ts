@@ -38,6 +38,14 @@ export function bytesToHex(bytes: Uint8Array): HexString {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Decodes standard base64 into raw bytes (browser/Node-portable via atob). */
+export function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
 export async function sha256(data: Uint8Array): Promise<Uint8Array> {
   const digest = await globalThis.crypto.subtle.digest(
     'SHA-256',

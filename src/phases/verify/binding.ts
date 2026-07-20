@@ -61,6 +61,13 @@ export async function verifyReportDataBinding(
  * The canonical encoding is serde_json's compact serialization — confirmed
  * against the live server: `{"nonce":"<nonce>"}` (with `,"payload":"<payload>"`
  * appended only when a payload is present).
+ *
+ * CAVEAT: this reconstruction assumes JS `JSON.stringify` produces byte-identical
+ * output to the server's Rust `serde_json` for these fields. That holds for the
+ * client-generated hex `nonce` (and simple ASCII payloads), but the two can
+ * diverge for strings containing characters they escape differently. Keep
+ * `nonce`/`payload` to simple strings; introducing arbitrary payloads would need
+ * a canonicalization that matches serde_json exactly.
  */
 export async function verifyNonceFreshness(
   runtimeData: Uint8Array,

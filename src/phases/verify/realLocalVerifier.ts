@@ -55,7 +55,9 @@ export class RealLocalVerifier implements LocalVerifier {
       real('report-data-binding', await verifyReportDataBinding(report, evidence.snpResponse.runtimeData));
     }
 
-    // 3 — nonce-freshness
+    // 3 — nonce-freshness. This flow is nonce-only: /tee_attestation is called
+    // with a nonce and no payload, and AttestationEvidence carries no payload.
+    // Payload binding would require capturing the payload alongside the nonce.
     real('nonce-freshness', await verifyNonceFreshness(evidence.snpResponse.runtimeData, evidence.nonce));
 
     // 4 — ak-extraction

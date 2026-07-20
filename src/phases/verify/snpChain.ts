@@ -1,6 +1,6 @@
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
-import { bytesToHex } from '../../pcr15.js';
+import { base64ToBytes, bytesToHex } from '../../pcr15.js';
 import type { PemString } from '../../types.js';
 import { timingSafeEqual } from './binding.js';
 import type { SnpReport } from './snpReport.js';
@@ -8,7 +8,14 @@ import type { SnpReport } from './snpReport.js';
 /**
  * Check 1 — snp-signature-chain: verify the report signature with the VCEK,
  * chain the VCEK to the shipped AMD ARK/ASK, and bind the VCEK to the report.
- * The response VCEK is trusted ONLY as a leaf; the ASK/ARK come from Lace.
+ *
+ * Trust model: the report is signed by the VCEK; the VCEK's public key is used
+ * only after the report signature verifies. The chain's TRUST ANCHOR is always
+ * a certificate shipped in Lace (`amdRootCertificates`) — typically the pinned
+ * ARK. The ASK/ARK that arrive in the response bundle are used only as
+ * candidate intermediates for path building; they can never serve as a trust
+ * anchor, so a forged ASK/ARK cannot root the chain. This lets Lace ship just
+ * the ARK (the true root) or both ARK and ASK.
  */
 
 // AMD VCEK extension OIDs (AMD SEV-SNP; see the Warden's amd.rs).
@@ -34,24 +41,25 @@ function ensurePkijsEngine(): void {
 function pemBundleToDer(pem: string): Uint8Array[] {
   const blocks = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
   if (!blocks) return [];
-  return blocks.map((block) => {
-    const b64 = block.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
-    const bin = atob(b64);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  });
+  return blocks.map((block) =>
+    base64ToBytes(block.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')),
+  );
 }
 
 function parseCert(der: Uint8Array): pkijs.Certificate {
   return pkijs.Certificate.fromBER(der.slice().buffer as ArrayBuffer);
 }
 
+/** Parses every certificate in a PEM bundle (leaf first). */
+function parseBundle(bundle: PemString): pkijs.Certificate[] {
+  return pemBundleToDer(bundle).map((der) => parseCert(der));
+}
+
 /** The VCEK is the first certificate in the response bundle. */
 export function parseVcekLeaf(vcekBundle: PemString): pkijs.Certificate {
-  const ders = pemBundleToDer(vcekBundle);
-  if (ders.length === 0) throw new Error('VCEK bundle contains no certificates');
-  return parseCert(ders[0]!);
+  const certs = parseBundle(vcekBundle);
+  if (certs.length === 0) throw new Error('VCEK bundle contains no certificates');
+  return certs[0]!;
 }
 
 /** Imports the VCEK's P-384 public key for WebCrypto ECDSA verification. */
@@ -72,30 +80,35 @@ export async function verifyReportSignature(
   vcek: pkijs.Certificate,
 ): Promise<boolean> {
   const key = await importVcekPublicKey(vcek);
+  // signedBody and signatureRawRS are already standalone, exact-size copies;
+  // the casts satisfy the DOM BufferSource type (they are ArrayBuffer-backed).
   return globalThis.crypto.subtle.verify(
     { name: 'ECDSA', hash: 'SHA-384' },
     key,
-    report.signatureRawRS.slice().buffer,
-    report.signedBody.slice().buffer,
+    report.signatureRawRS as BufferSource,
+    report.signedBody as BufferSource,
   );
 }
 
-/** Chains the VCEK to the shipped AMD ARK/ASK trust anchors. */
+/**
+ * Chains the VCEK to a shipped AMD trust anchor. `intermediates` are the other
+ * certificates from the response bundle (typically the ASK/ARK); they are used
+ * only for path building — the terminating trust anchor is always one of the
+ * shipped `amdRootCertificates`, so a forged intermediate cannot root the chain.
+ */
 export async function verifyVcekChain(
   vcek: pkijs.Certificate,
+  intermediates: pkijs.Certificate[],
   amdRootCertificates: PemString[],
 ): Promise<boolean> {
   ensurePkijsEngine();
-  const anchors = amdRootCertificates
-    .flatMap((pem) => pemBundleToDer(pem))
-    .map((der) => parseCert(der));
+  const anchors = amdRootCertificates.flatMap((pem) => parseBundle(pem));
   if (anchors.length === 0) throw new Error('no shipped AMD ARK/ASK certificates configured');
 
   const engine = new pkijs.CertificateChainValidationEngine({
     trustedCerts: anchors,
-    // The leaf plus the shipped anchors form the candidate chain; the engine
-    // roots it at a trusted ARK. The response's own ASK/ARK are never used.
-    certs: [vcek, ...anchors],
+    // Leaf + response intermediates only; the anchors live in trustedCerts.
+    certs: [vcek, ...intermediates],
   });
   const result = await engine.verify();
   return result.result === true;
@@ -161,12 +174,15 @@ export async function verifySnpSignatureChain(
   vcekBundle: PemString,
   amdRootCertificates: PemString[],
 ): Promise<{ ok: boolean; detail: string }> {
-  let vcek: pkijs.Certificate;
+  let certs: pkijs.Certificate[];
   try {
-    vcek = parseVcekLeaf(vcekBundle);
+    certs = parseBundle(vcekBundle);
   } catch (e) {
     return { ok: false, detail: `VCEK parse failed: ${(e as Error).message}` };
   }
+  if (certs.length === 0) return { ok: false, detail: 'VCEK bundle contains no certificates' };
+  const vcek = certs[0]!;
+  const intermediates = certs.slice(1); // response ASK/ARK — path-building only
 
   if (!(await verifyReportSignature(report, vcek))) {
     return { ok: false, detail: 'SNP report signature is invalid under the VCEK' };
@@ -177,12 +193,15 @@ export async function verifySnpSignatureChain(
 
   let chained: boolean;
   try {
-    chained = await verifyVcekChain(vcek, amdRootCertificates);
+    chained = await verifyVcekChain(vcek, intermediates, amdRootCertificates);
   } catch (e) {
     return { ok: false, detail: `VCEK chain validation failed: ${(e as Error).message}` };
   }
   if (!chained) {
-    return { ok: false, detail: 'VCEK does not chain to a shipped AMD ARK/ASK' };
+    return {
+      ok: false,
+      detail: 'VCEK does not chain to a shipped AMD trust anchor (is the ARK/ASK shipped?)',
+    };
   }
-  return { ok: true, detail: 'report signed by VCEK; VCEK chains to shipped ARK/ASK; HWID/TCB bound' };
+  return { ok: true, detail: 'report signed by VCEK; VCEK chains to a shipped AMD anchor; HWID/TCB bound' };
 }

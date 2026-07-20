@@ -1,3 +1,4 @@
+import { base64ToBytes } from '../../pcr15.js';
 import type { MeasurementRecord } from '../../types.js';
 import { parseSnpReport, type SnpReport } from './snpReport.js';
 
@@ -31,10 +32,7 @@ function registeredReportFrom(record: MeasurementRecord): SnpReport | null {
   const reportB64 = blob.attestation?.evidence?.report;
   if (typeof reportB64 !== 'string') return null;
   try {
-    const bin = atob(reportB64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return parseSnpReport(bytes);
+    return parseSnpReport(base64ToBytes(reportB64));
   } catch {
     return null;
   }

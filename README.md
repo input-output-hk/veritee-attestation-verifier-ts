@@ -139,7 +139,7 @@ transport-bound phases.
 - **Phase 1** — ✅ done (`RawSnpEvidenceProvider`, issue #1).
 - **Phase 2** — ✅ done (`RealLedgerClient`, issue #2).
 - **Phase 3** — Option B of the design doc, staged:
-  - **3a (done, `RealLocalVerifier` checks 1–5)** — fixed-offset `DataView` parser for the 1184-byte SNP report; ECDSA-P384/SHA-384 report-signature verify via WebCrypto; VCEK→shipped-ARK/ASK chain + VCEK↔report (HWID/TCB) binding via [`pkijs`](https://github.com/PeculiarVentures/PKI.js); report_data↔runtime_data binding; canonical nonce freshness; HCLAkPub extraction; report-fields-vs-record (handles both `bare-policy` and `raw-sev-snp` on-chain blobs).
+  - **3a (done, `RealLocalVerifier` checks 1–5)** — fixed-offset `DataView` parser for the 1184-byte SNP report; ECDSA-P384/SHA-384 report-signature verify via WebCrypto; VCEK chain via [`pkijs`](https://github.com/PeculiarVentures/PKI.js) whose **trust anchor is always a shipped `amdRootCertificates` cert** (the pinned ARK suffices; the response ASK/ARK are used only as path-building intermediates, never as anchors) + VCEK↔report (HWID/TCB) binding; report_data↔runtime_data binding; canonical nonce freshness; HCLAkPub extraction; report-fields-vs-record (handles both `bare-policy` and `raw-sev-snp` on-chain blobs).
   - **3b (pending, checks 6–9)** — manual `TPMS_ATTEST`/`TPMT_SIGNATURE` parsers (TPM 2.0 spec Part 2); RSASSA-PKCS1-v1_5 quote-signature verify against the HCLAkPub; pcr-digest coverage; PCR 0–4 vs record; PCR15 recompute (`computeExpectedPcr15` with the canonical `webserver_tls` bound value, confirmed against live data).
   - Follow-up: AMD KDS CRL / revocation checking (deferred).
 - **Phase 4** — HTTPS POST to the Warden with the shipped pinned certificate.
