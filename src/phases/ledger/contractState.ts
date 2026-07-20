@@ -1,0 +1,136 @@
+import { ContractState } from '@midnight-ntwrk/compact-runtime';
+import { AttestationVerificationError } from '../../errors.js';
+import { bytesToHex } from '../../pcr15.js';
+import { ledger as attestationLedger } from '../../vendor/attestation/contract.js';
+import type { DecodedLedger } from './decode.js';
+
+/**
+ * Reads the decoded attestation-contract ledger for a given contract address.
+ * The seam that RealLedgerClient depends on — swap it for a fake in tests.
+ */
+export interface ContractStateSource {
+  readLedger(contractAddress: string): Promise<DecodedLedger>;
+}
+
+/**
+ * Decodes a hex-encoded serialized ContractState into the attestations +
+ * revocations we consume. Uses the vendored Compact bindings + compact-runtime,
+ * exactly as the temenos-explorer backend does. Exported so tests can decode a
+ * captured on-chain state fixture without any network.
+ */
+export function decodeLedgerFromStateHex(stateHex: string): DecodedLedger {
+  const hex = stateHex.startsWith('0x') ? stateHex.slice(2) : stateHex;
+  const bytes = hexToBytes(hex);
+  const contractState = ContractState.deserialize(bytes);
+  const ledger = attestationLedger(contractState.data);
+
+  const attestations: DecodedLedger['attestations'] = [];
+  for (const [id, value] of ledger.attestations) {
+    attestations.push({ id: bytesToHex(id), value });
+  }
+
+  // The revocations map is absent on contracts deployed before it existed;
+  // treat any access failure as "no revocations" (matches the explorer).
+  const revocations: DecodedLedger['revocations'] = [];
+  try {
+    for (const [id, value] of ledger.revocations) {
+      revocations.push({ id: bytesToHex(id), value });
+    }
+  } catch {
+    /* pre-revocation contract layout — nothing revoked */
+  }
+
+  return { attestations, revocations };
+}
+
+/** GraphQL query for a contract's serialized public state (Midnight indexer v3). */
+const STATE_QUERY =
+  'query ContractState($address: String!) { contractAction(address: $address) { state } }';
+
+interface GraphQlStateResponse {
+  data?: { contractAction?: { state?: string } | null };
+  errors?: unknown[];
+}
+
+export interface GraphQlContractStateSourceOptions {
+  /** Indexer GraphQL endpoint, e.g. https://indexer.preprod.midnight.network/api/v3/graphql */
+  indexerUrl: string;
+  /** Injectable fetch (defaults to a bound globalThis.fetch). */
+  fetchImpl?: typeof fetch;
+}
+
+/** Reads ledger state from a Midnight indexer over GraphQL, then decodes it. */
+export class GraphQlContractStateSource implements ContractStateSource {
+  readonly #indexerUrl: string;
+  readonly #fetch: typeof fetch;
+
+  constructor(options: GraphQlContractStateSourceOptions) {
+    this.#indexerUrl = options.indexerUrl;
+    const defaultFetch = globalThis.fetch;
+    this.#fetch =
+      options.fetchImpl ?? (defaultFetch ? defaultFetch.bind(globalThis) : defaultFetch);
+  }
+
+  async readLedger(contractAddress: string): Promise<DecodedLedger> {
+    let response: Response;
+    try {
+      response = await this.#fetch(this.#indexerUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: STATE_QUERY, variables: { address: contractAddress } }),
+      });
+    } catch (cause) {
+      throw new AttestationVerificationError(
+        'fetch-expected-values',
+        `failed to reach indexer ${this.#indexerUrl}`,
+        { cause },
+      );
+    }
+    if (!response.ok) {
+      throw new AttestationVerificationError(
+        'fetch-expected-values',
+        `indexer returned HTTP ${response.status}`,
+      );
+    }
+
+    let body: GraphQlStateResponse;
+    try {
+      body = (await response.json()) as GraphQlStateResponse;
+    } catch (cause) {
+      throw new AttestationVerificationError(
+        'fetch-expected-values',
+        'failed to parse indexer response',
+        { cause },
+      );
+    }
+    if (body.errors?.length) {
+      throw new AttestationVerificationError(
+        'fetch-expected-values',
+        `indexer GraphQL error: ${JSON.stringify(body.errors)}`,
+      );
+    }
+    const stateHex = body.data?.contractAction?.state;
+    if (!stateHex) {
+      throw new AttestationVerificationError(
+        'fetch-expected-values',
+        `contract not found at address ${contractAddress}`,
+      );
+    }
+
+    return decodeLedgerFromStateHex(stateHex);
+  }
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  if (hex.length % 2 !== 0 || /[^0-9a-fA-F]/.test(hex)) {
+    throw new AttestationVerificationError(
+      'fetch-expected-values',
+      'indexer returned a non-hex contract state',
+    );
+  }
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}

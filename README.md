@@ -13,7 +13,7 @@ Six phases per session, run in order by `AttestationVerifier`:
 | # | Phase | Interface | What the real implementation does |
 |---|-------|-----------|------------------------------------|
 | 1 | `obtain-evidence` | `EvidenceProvider` | `GET https://<attestation-host>/tee_attestation?nonce=<fresh nonce>` → `{ report, vcek, runtime_data }` (+ quote); fetch `attestation.json` (`webserver_tls` SPKI pins, `application_disk_roothash`) |
-| 2 | `fetch-expected-values` | `LedgerClient` | Query the attestation contract (via indexer) for the registered measurement record; check the revocation map for the `dapp_id` |
+| 2 | `fetch-expected-values` | `LedgerClient` | Query the attestation contract (via the indexer) and resolve the **latest non-revoked** registration grouped under the baked `applicationId` |
 | 3 | `verify-locally` | `LocalVerifier` | Nine hard-failure checks rooted in the shipped AMD ARK/ASK — see below |
 | 4 | `warden-verify` | `WardenClient` | `POST /dapps/verify_attestation` (defense-in-depth; writes an on-chain record, hence per-session cadence) |
 | 5 | `bind-channel` | `ChannelBinder` | Open TLS to the proof-server API hostname; the presented cert's SPKI must match the attested pin (sealed in PCR15); pin it for the session |
@@ -75,10 +75,11 @@ deps.channelBinder.channels[0].simulateReboot();   // mid-session CA rotation
 |-----------|--------|
 | Types, phase interfaces, errors, orchestration & session lifecycle | **Real** — stable to integrate against |
 | **Phase 1 — `RawSnpEvidenceProvider`** (fetch + parse VM evidence) | **Real** (issue #1) |
+| **Phase 2 — `RealLedgerClient`** (resolve on-chain registration) | **Real** (issue #2) |
 | PCR15 recomputation (`computeExpectedPcr15`, `extendPcr`) | **Real** (pure WebCrypto SHA-256) |
 | Nonce generation | **Real** (`crypto.getRandomValues`) |
 | attestation.json ↔ on-chain roothash cross-check | **Real** (inside the mock verifier) |
-| Everything else (indexer, SNP chain, TPM quote, Warden, TLS pinning) | **Mocked** |
+| Everything else (SNP chain, TPM quote, Warden, TLS pinning) | **Mocked** |
 
 ### Phase 1 — obtaining evidence (real)
 
@@ -111,10 +112,31 @@ deployment still serving a self-signed cert (honored via an `undici` dispatcher 
 elsewhere). If you do use `insecureTls`, call `provider.close()` when discarding a provider to
 release the undici connection pool.
 
+### Phase 2 — expected values from the ledger (real)
+
+```ts
+import { RealLedgerClient } from '@midnight-ntwrk/temenos-attestation-verifier';
+
+const ledgerClient = RealLedgerClient.fromConfig(config /* { indexerUrl, attestationContractAddress } */);
+const { record, revocation } = await ledgerClient.fetchExpectedValues(config.applicationId);
+```
+
+Registrations are grouped on-chain by **`applicationId`** (`SHA256(temenos_app_key)`, baked into
+Lace — never discovered from the Warden). The client reads the contract state from the indexer over
+plain GraphQL, decodes it with `@midnight-ntwrk/compact-runtime` + the vendored Compact bindings
+(`src/vendor/attestation/`, matching the deployed `feat/tls_mode` contract), then returns the
+**latest non-revoked** registration by `issued_at`. It throws `NotRegisteredError` if the
+application has no registration, and reports `revoked: true` (→ `DappRevokedError`) if every
+registration under it is revoked. The `attestation` blob is parsed into the expected policy
+(`launchMeasurement`, `imageId`, `microcode-svn`, `snpfw-svn`); `extra_pcrs` yields PCRs
+**[0,1,2,3,4,12,13]** (PCR15 is dynamic — recomputed in phase 3). Decoding uses WASM
+(`compact-runtime`), so in Lace it belongs in the Electron main process, same as the other
+transport-bound phases.
+
 ## Roadmap to real implementations (per phase)
 
 - **Phase 1** — ✅ done (`RawSnpEvidenceProvider`, issue #1).
-- **Phase 2** — indexer query against the attestation contract; decode the packed PCR record `[0,1,2,3,4,12,13,15]`.
+- **Phase 2** — ✅ done (`RealLedgerClient`, issue #2).
 - **Phase 3** — the bulk of the work (Option B of the design doc):
   - WebCrypto (`crypto.subtle`) for all signatures — ECDSA P-384 for the SNP/VCEK chain, `RSASSA-PKCS1-v1_5` for the AK quote signature; no custom crypto;
   - manual `TPMS_ATTEST` parser with `DataView` against TPM 2.0 Library Spec Part 2 (no generic binary-blob libraries);

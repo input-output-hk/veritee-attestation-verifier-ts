@@ -12,5 +12,5 @@ import type { AttestationEvidence, WardenVerdict } from '../types.js';
  * cadence is per-session, not per-/prove-request.
  */
 export interface WardenClient {
-  verifyAttestation(dappId: string, evidence: AttestationEvidence): Promise<WardenVerdict>;
+  verifyAttestation(registrationId: string, evidence: AttestationEvidence): Promise<WardenVerdict>;
 }

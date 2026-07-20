@@ -1,20 +1,23 @@
-import type { ExpectedValues } from '../types.js';
+import type { ExpectedValues, HexString } from '../types.js';
 
 /**
  * Phase 2 — Fetch expected values.
  *
- * Real implementation will query the Midnight attestation contract (via the
- * configured indexer) for the proof server's registered measurement record,
- * and check the revocation map for its dapp_id.
- *
- * The on-chain record — not the Warden — is the source of expected values.
+ * Queries the Midnight attestation contract (via the configured indexer) for
+ * the registrations grouped under an application id, and resolves the latest
+ * non-revoked one. The on-chain record — not the Warden — is the source of
+ * expected values.
  */
 export interface LedgerClient {
   /**
-   * Fetches the registered measurement record and revocation status for a
-   * dapp_id. Implementations must not throw on `revoked: true` — the
-   * orchestrator turns that into a DappRevokedError so callers get a
-   * consistent failure type.
+   * Resolves the latest non-revoked registration under `applicationId`
+   * (hex `SHA256(temenos_app_key)`) and returns its measurement record plus
+   * revocation status.
+   *
+   * Implementations must NOT throw on `revoked: true` — the orchestrator turns
+   * that into a DappRevokedError so callers get a consistent failure type.
+   * Implementations SHOULD throw `NotRegisteredError` when no registration
+   * exists for the application id at all.
    */
-  fetchExpectedValues(dappId: string): Promise<ExpectedValues>;
+  fetchExpectedValues(applicationId: HexString): Promise<ExpectedValues>;
 }

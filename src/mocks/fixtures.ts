@@ -40,6 +40,12 @@ export const FIXTURE_WARDEN_TLS_CERTIFICATE: PemString =
 
 export const FIXTURE_DAPP_ID = 'midnight-proof-server';
 
+/** 32-byte on-chain registration id (hex) — key in the attestations map. */
+export const FIXTURE_REGISTRATION_ID: HexString = hexOf(0x1e, 32);
+
+/** Application id = SHA256(temenos_app_key), baked into Lace (placeholder). */
+export const FIXTURE_APPLICATION_ID: HexString = hexOf(0xa9, 32);
+
 /** 32-byte dm-verity root hash of the app disk (placeholder). */
 export const FIXTURE_APP_DISK_ROOTHASH: HexString = hexOf(0xad, 32);
 
@@ -105,16 +111,49 @@ export function buildFixtureEvidence(nonce: HexString): AttestationEvidence {
 
 /** Builds the on-chain measurement record fixture (matching the evidence). */
 export function buildFixtureMeasurementRecord(): MeasurementRecord {
-  return {
-    dappId: FIXTURE_DAPP_ID,
-    snpReport: new Uint8Array(1184).fill(0x5e),
-    launchMeasurement: FIXTURE_LAUNCH_MEASUREMENT,
+  const appDetails = {
+    name: 'Mock Proof Server',
+    description: 'placeholder',
+    deployment_url: 'https://api.mock.local',
+    application_id: FIXTURE_APPLICATION_ID,
+    attestation_domain_name: 'attestation.mock.local',
+    public_key: 'MOCK-PUBKEY',
+  };
+  const policyRaw: Record<string, unknown> = {
     imageId: FIXTURE_IMAGE_ID,
-    minMicrocodeSvn: 1,
-    minSnpFwSvn: 1,
+    launch_measurement: FIXTURE_LAUNCH_MEASUREMENT,
+    'microcode-svn': 1,
+    'snpfw-svn': 1,
+  };
+  return {
+    registrationId: FIXTURE_REGISTRATION_ID,
+    applicationId: FIXTURE_APPLICATION_ID,
+    version: 1,
+    issuedAt: 1_780_000_000_000,
+    policy: {
+      launchMeasurement: FIXTURE_LAUNCH_MEASUREMENT,
+      imageId: FIXTURE_IMAGE_ID,
+      microcodeSvn: 1,
+      snpfwSvn: 1,
+      raw: policyRaw,
+    },
     pcrs: { ...STATIC_PCRS },
     applicationDiskRoothash: FIXTURE_APP_DISK_ROOTHASH,
-    policy: { debugAllowed: false },
+    policyHash: hexOf(0xaa, 32),
+    pcrsHash: hexOf(0xbb, 32),
+    appHash: hexOf(0xcc, 32),
+    attestationUrl: 'https://attestation.mock.local/tee_attestation',
+    tlsMode: 'internal',
+    appDetails: {
+      name: 'Mock Proof Server',
+      description: 'placeholder',
+      deploymentUrl: 'https://api.mock.local',
+      applicationId: FIXTURE_APPLICATION_ID,
+      attestationDomainName: 'attestation.mock.local',
+      publicKey: 'MOCK-PUBKEY',
+      raw: appDetails,
+    },
+    attestationBlob: new TextEncoder().encode(JSON.stringify(policyRaw)),
   };
 }
 
@@ -130,7 +169,7 @@ export const FIXTURE_CONFIG: VerifierConfig = {
   attestationHost: 'attestation.mock.local',
   proofServerApiUrl: 'https://api.mock.local',
   wardenUrl: 'https://warden.mock.local',
-  dappId: FIXTURE_DAPP_ID,
+  applicationId: FIXTURE_APPLICATION_ID,
   attestationContractAddress: '0200mockattestationcontractaddress',
   indexerUrl: 'https://indexer.mock.local',
   amdRootCertificates: FIXTURE_AMD_ROOT_CERTIFICATES,
