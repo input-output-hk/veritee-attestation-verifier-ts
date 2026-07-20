@@ -74,14 +74,44 @@ deps.channelBinder.channels[0].simulateReboot();   // mid-session CA rotation
 | Component | Status |
 |-----------|--------|
 | Types, phase interfaces, errors, orchestration & session lifecycle | **Real** — stable to integrate against |
+| **Phase 1 — `RawSnpEvidenceProvider`** (fetch + parse VM evidence) | **Real** (issue #1) |
 | PCR15 recomputation (`computeExpectedPcr15`, `extendPcr`) | **Real** (pure WebCrypto SHA-256) |
 | Nonce generation | **Real** (`crypto.getRandomValues`) |
 | attestation.json ↔ on-chain roothash cross-check | **Real** (inside the mock verifier) |
-| Everything else (HTTP, indexer, SNP chain, TPM quote, TLS pinning) | **Mocked** |
+| Everything else (indexer, SNP chain, TPM quote, Warden, TLS pinning) | **Mocked** |
+
+### Phase 1 — obtaining evidence (real)
+
+```ts
+import { RawSnpEvidenceProvider } from '@midnight-ntwrk/temenos-attestation-verifier';
+
+const evidenceProvider = new RawSnpEvidenceProvider({
+  host: 'attestation-endpoint.api.mydapp.midnight.io',
+  // fetchImpl?: supply a transport for your runtime (see TLS note below)
+});
+```
+
+From one `host` it derives the two live endpoints — `http://<host>:8000/?nonce=…` (the raw
+SEV-SNP report `{ report, vcek, runtime_data }` plus the TPM quote `msg`/`sig`/`pcr`) and
+`https://<host>/attestation.json` (`webserver_rootca` + `application_disk_roothash`). It decodes
+them into `AttestationEvidence`, preserving `runtime_data` byte-exact (phase 3 checks
+`report_data == SHA-256(runtime_data)`) and keeping `vcek` as a PEM string. It verifies nothing —
+that is phase 3. Both `reportUrl` and `attestationJsonUrl` can be overridden if the real
+deployment splits hosts/ports.
+
+**TLS note:** `attestation.json` is served by Caddy under a **self-signed per-boot CA** — trust in
+it is established cryptographically via PCR15 (phase 3), not by the transport. So phase 1 fetches
+it with certificate verification disabled **by default only for the derived Caddy endpoint**: if
+you override `attestationJsonUrl`, verification stays on unless you pass `insecureTls: true`
+explicitly, so pointing at a public host can't silently drop TLS. The skip is honored via an
+`undici` dispatcher **when undici is importable**; in runtimes where it isn't (many
+browser/renderer contexts), supply a `fetchImpl` that skips verification for this host. Drop-in
+recipe used by the live smoke test in `test/`: a `fetch` shelling to `curl -k`. Call
+`provider.close()` when discarding a provider to release the undici connection pool.
 
 ## Roadmap to real implementations (per phase)
 
-- **Phase 1** — plain `fetch` against the attestation server and Caddy endpoint; parse the raw-mode JSON response into `AttestationEvidence`.
+- **Phase 1** — ✅ done (`RawSnpEvidenceProvider`, issue #1).
 - **Phase 2** — indexer query against the attestation contract; decode the packed PCR record `[0,1,2,3,4,12,13,15]`.
 - **Phase 3** — the bulk of the work (Option B of the design doc):
   - WebCrypto (`crypto.subtle`) for all signatures — ECDSA P-384 for the SNP/VCEK chain, `RSASSA-PKCS1-v1_5` for the AK quote signature; no custom crypto;

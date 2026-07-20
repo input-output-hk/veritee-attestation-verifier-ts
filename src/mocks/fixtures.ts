@@ -1,4 +1,3 @@
-import { computeExpectedPcr15 } from '../pcr15.js';
 import type {
   AttestationEvidence,
   AttestationJson,
@@ -71,16 +70,13 @@ export const FIXTURE_ATTESTATION_JSON: AttestationJson = {
 };
 
 /**
- * Builds a coherent evidence fixture for a given nonce. PCR15 is genuinely
- * recomputed from the fixture attestation.json, so the (real) pcr15 helper
- * and the mock evidence agree end-to-end.
+ * Builds a coherent evidence fixture for a given nonce. All byte fields are
+ * fixed-length placeholders matching the real wire shapes; the TPM quote's
+ * `pcr` is an opaque placeholder blob (phase 1 carries it verbatim), not a
+ * recomputed PCR15 value.
  */
-export async function buildFixtureEvidence(nonce: HexString): Promise<AttestationEvidence> {
+export function buildFixtureEvidence(nonce: HexString): AttestationEvidence {
   const encoder = new TextEncoder();
-  const pcr15 = await computeExpectedPcr15(
-    FIXTURE_APP_DISK_ROOTHASH,
-    encoder.encode(FIXTURE_WEBSERVER_ROOT_CA),
-  );
   return {
     nonce,
     snpResponse: {
@@ -97,9 +93,9 @@ export async function buildFixtureEvidence(nonce: HexString): Promise<Attestatio
     },
     attestationJson: FIXTURE_ATTESTATION_JSON,
     tpmQuote: {
-      message: new Uint8Array(145).fill(0xa7), // placeholder TPMS_ATTEST
-      signature: new Uint8Array(256).fill(0x51), // placeholder RSA-2048 sig
-      pcrs: { ...STATIC_PCRS, 15: pcr15 },
+      message: new Uint8Array(113).fill(0xa7), // placeholder TPMS_ATTEST
+      signature: new Uint8Array(262).fill(0x51), // placeholder quote signature
+      pcr: new Uint8Array(1200).fill(0x0f), // placeholder raw tpm2_quote PCR blob
     },
   };
 }

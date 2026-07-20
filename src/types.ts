@@ -54,7 +54,12 @@ export interface RawSnpAttestationResponse {
   runtimeData: Uint8Array;
 }
 
-/** Contents of attestation.json served by Caddy on the attestation hostname. */
+/**
+ * The subset of attestation.json (Caddy attestation hostname) that raw mode
+ * consumes. The real file also carries `cert_chain` and `quote` (the Azure
+ * vTPM-rooted attestation path); those are ignored here because raw mode
+ * roots trust in AMD via the SNP report and the HCLAkPub in runtime_data.
+ */
 export interface AttestationJson {
   /** Per-boot ephemeral Caddy root CA; its hash is sealed into PCR15. */
   webserverRootCa: PemString;
@@ -69,19 +74,23 @@ export interface AttestationEvidence {
   snpResponse: RawSnpAttestationResponse;
   attestationJson: AttestationJson;
   /**
-   * TPM quote material produced by the vTPM (quote + signature + PCR bank),
-   * as included in the attestation server response.
+   * TPM quote material produced by the vTPM, as included in the raw-mode
+   * attestation server response (the `msg`/`sig`/`pcr` fields).
    */
   tpmQuote: TpmQuote;
 }
 
 export interface TpmQuote {
-  /** TPMS_ATTEST structure, raw bytes. */
+  /** TPMS_ATTEST structure, raw bytes (the `msg` field). */
   message: Uint8Array;
-  /** Signature over `message` by the HCL AK. */
+  /** Signature over `message` by the HCL AK (the `sig` field). */
   signature: Uint8Array;
-  /** The returned PCR bank (index → value) covered by the quote digest. */
-  pcrs: PcrBank;
+  /**
+   * Raw `tpm2_quote` PCR blob (the `pcr` field), exactly as received. Phase 1
+   * carries it verbatim; parsing it into a per-index bank and matching it
+   * against the quote's pcrDigest is phase-3 work (LocalVerifier).
+   */
+  pcr: Uint8Array;
 }
 
 /** PCR index → SHA-256 PCR value. */

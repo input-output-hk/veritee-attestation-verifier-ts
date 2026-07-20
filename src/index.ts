@@ -22,7 +22,12 @@ export {
   type VerifierDependencies,
   type VerifiedSession,
 } from './verifier.js';
-export { generateNonce, type EvidenceProvider } from './phases/evidence.js';
+export {
+  generateNonce,
+  RawSnpEvidenceProvider,
+  type EvidenceProvider,
+  type RawSnpEvidenceProviderOptions,
+} from './phases/evidence.js';
 export type { LedgerClient } from './phases/expectedValues.js';
 export type { LocalVerifier } from './phases/localVerify.js';
 export type { WardenClient } from './phases/warden.js';
