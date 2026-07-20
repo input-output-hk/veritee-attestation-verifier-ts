@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lace × Temenos — Attestation Verification Simulator</title>
+    <style>
+      :root {
+        --bg: #0e1116;
+        --panel: #161b22;
+        --panel-2: #1c232d;
+        --border: #2a323d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #6ea8fe;
+        --ok: #3fb950;
+        --fail: #f85149;
+        --run: #d29922;
+        --pending: #4a5462;
+        font-synthesis: none;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      header {
+        padding: 20px 28px;
+        border-bottom: 1px solid var(--border);
+        background: linear-gradient(180deg, #131820, #0e1116);
+      }
+      header h1 { margin: 0; font-size: 18px; font-weight: 650; }
+      header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(320px, 400px) 1fr;
+        gap: 24px;
+        padding: 24px 28px;
+        align-items: start;
+      }
+      @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+      .pane { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+      .pane h2 { margin: 0 0 4px; font-size: 15px; }
+      .pane h3 { margin: 20px 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+      .muted { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+      .config label { display: block; margin-bottom: 12px; }
+      .config label span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+      .config input, .toggles select {
+        width: 100%; background: var(--panel-2); border: 1px solid var(--border);
+        color: var(--text); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 12.5px;
+      }
+      .config input:focus, .toggles select:focus { outline: none; border-color: var(--accent); }
+      .toggles { display: flex; flex-direction: column; gap: 10px; }
+      .cb { display: flex; align-items: center; gap: 9px; font-size: 13px; cursor: pointer; }
+      .cb input { accent-color: var(--accent); width: 15px; height: 15px; }
+      .actions { display: flex; gap: 10px; margin-top: 22px; }
+      button.prove {
+        flex: 1; background: var(--accent); color: #0b1220; border: 0; border-radius: 8px;
+        padding: 11px; font: inherit; font-weight: 650; cursor: pointer;
+      }
+      button.prove:disabled { opacity: .5; cursor: default; }
+      button.reset {
+        background: transparent; color: var(--muted); border: 1px solid var(--border);
+        border-radius: 8px; padding: 11px 16px; font: inherit; cursor: pointer;
+      }
+      .summary { min-height: 20px; margin-bottom: 16px; font-size: 13px; color: var(--muted); }
+      .summary.ok { color: var(--ok); } .summary.fail { color: var(--fail); } .summary.running { color: var(--run); }
+      .steps { display: flex; flex-direction: column; gap: 10px; }
+      .step { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--panel-2); transition: border-color .2s; }
+      .step.running { border-color: var(--run); }
+      .step.done { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+      .step.failed { border-color: var(--fail); }
+      .step-head { display: flex; align-items: center; gap: 12px; }
+      .step-titles { flex: 1; display: flex; flex-direction: column; }
+      .step-title { font-weight: 600; font-size: 13.5px; }
+      .step-sub { color: var(--muted); font-size: 12px; }
+      .timing { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+      .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; background: var(--pending); }
+      .dot.running { background: var(--run); animation: pulse 1s ease-in-out infinite; }
+      .dot.done { background: var(--ok); } .dot.failed { background: var(--fail); }
+      @keyframes pulse { 50% { opacity: .35; } }
+      .checks { margin: 12px 0 2px; padding-left: 23px; display: flex; flex-direction: column; gap: 6px; border-left: 1px solid var(--border); margin-left: 5px; }
+      .check { display: flex; align-items: center; gap: 9px; font-size: 12px; }
+      .check-label { flex: 1; }
+      .check-detail { color: var(--muted); font-size: 11px; }
+      .mini { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--pending); }
+      .mini.passed { background: var(--ok); } .mini.failed { background: var(--fail); }
+      .check.failed .check-label { color: var(--fail); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Lace × Temenos — Attestation Verification Simulator</h1>
+      <p>Runs the verifier's mocked pipeline entirely in your browser. Configure on the left, press Prove, watch each phase execute on the right.</p>
+    </header>
+    <main id="app"></main>
+    <script>
+"use strict";
+(() => {
+  // src/errors.ts
+  var AttestationVerificationError = class extends Error {
+    phase;
+    constructor(phase, message, options) {
+      super(message, options);
+      this.name = "AttestationVerificationError";
+      this.phase = phase;
+    }
+  };
+  var LocalCheckFailedError = class extends AttestationVerificationError {
+    checkId;
+    constructor(checkId, detail) {
+      super("verify-locally", `local check '${checkId}' failed: ${detail}`);
+      this.name = "LocalCheckFailedError";
+      this.checkId = checkId;
+    }
+  };
+  var DappRevokedError = class extends AttestationVerificationError {
+    constructor(applicationId, reason) {
+      super(
+        "fetch-expected-values",
+        `application '${applicationId}' has no non-revoked registration${reason ? `: ${reason}` : ""}`
+      );
+      this.name = "DappRevokedError";
+    }
+  };
+  var WardenRejectedError = class extends AttestationVerificationError {
+    constructor(detail) {
+      super("warden-verify", `warden rejected attestation${detail ? `: ${detail}` : ""}`);
+      this.name = "WardenRejectedError";
+    }
+  };
+  var ChannelBindingError = class extends AttestationVerificationError {
+    constructor(detail) {
+      super("bind-channel", `channel binding failed: ${detail}`);
+      this.name = "ChannelBindingError";
+    }
+  };
+
+  // src/phases/evidence.ts
+  function generateNonce() {
+    const bytes = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // src/verifier.ts
+  var DEFAULT_SESSION_TTL_MS = 60 * 60 * 1e3;
+  var AttestationVerifier = class {
+    #deps;
+    #config;
+    constructor(deps, config) {
+      this.#deps = deps;
+      this.#config = config;
+    }
+    /**
+     * Runs phases 1–5 and returns a session bound to the attested channel.
+     * Throws AttestationVerificationError (or a subclass) on any hard failure.
+     */
+    async establishVerifiedSession(onPhase) {
+      const { report, channel } = await this.#runPipeline(onPhase);
+      return new Session(this, report, channel, this.#config.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS, onPhase);
+    }
+    /** @internal used by Session for re-verification. */
+    async _reverify(onPhase) {
+      return this.#runPipeline(onPhase);
+    }
+    async #runPipeline(onPhase) {
+      const events = [];
+      const emit = (event) => {
+        events.push(event);
+        onPhase?.(event);
+      };
+      const run = async (phase, fn, detail) => {
+        emit({ phase, status: "started" });
+        try {
+          const result = await fn();
+          const event = { phase, status: "completed" };
+          const d = detail?.(result);
+          if (d !== void 0) event.detail = d;
+          emit(event);
+          return result;
+        } catch (cause) {
+          const error = cause instanceof AttestationVerificationError ? cause : new AttestationVerificationError(phase, `phase '${phase}' failed`, { cause });
+          emit({ phase, status: "failed", error });
+          throw error;
+        }
+      };
+      const nonce = generateNonce();
+      const evidence = await run(
+        "obtain-evidence",
+        () => this.#deps.evidenceProvider.obtainEvidence(nonce),
+        () => `nonce=${nonce.slice(0, 16)}\u2026`
+      );
+      const expected = await run("fetch-expected-values", async () => {
+        const values = await this.#deps.ledgerClient.fetchExpectedValues(this.#config.applicationId);
+        if (values.revocation.revoked) {
+          throw new DappRevokedError(this.#config.applicationId, values.revocation.reason);
+        }
+        return values;
+      });
+      const localVerification = await run("verify-locally", async () => {
+        const result = await this.#deps.localVerifier.verify(
+          evidence,
+          expected,
+          this.#config.amdRootCertificates
+        );
+        const failed = result.checks.find((c) => c.status === "failed");
+        if (failed || !result.ok) {
+          throw new LocalCheckFailedError(
+            failed?.id ?? "snp-signature-chain",
+            failed?.detail ?? "verifier reported not ok"
+          );
+        }
+        return result;
+      }, (r) => `${r.checks.length} checks passed`);
+      const wardenVerdict = await run("warden-verify", async () => {
+        const verdict = await this.#deps.wardenClient.verifyAttestation(
+          expected.record.registrationId,
+          evidence
+        );
+        if (!verdict.verified) {
+          throw new WardenRejectedError(verdict.detail);
+        }
+        return verdict;
+      });
+      const channel = await run("bind-channel", () => {
+        const apiPin = this.#resolveApiSpkiPin(evidence.attestationJson.webserverTls);
+        return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, apiPin);
+      });
+      const report = {
+        phases: events,
+        evidence,
+        expected,
+        localVerification,
+        wardenVerdict,
+        establishedAt: Date.now()
+      };
+      return { report, channel };
+    }
+    /**
+     * Picks the SPKI pin for the endpoint we actually connect to: the one whose
+     * host equals the proof-server API host. Selecting by host (not a hardcoded
+     * role name) keeps the pin and the connection target from silently diverging.
+     */
+    #resolveApiSpkiPin(tls) {
+      let apiHost;
+      try {
+        apiHost = new URL(this.#config.proofServerApiUrl).hostname;
+      } catch {
+        throw new ChannelBindingError(
+          `invalid proofServerApiUrl: ${this.#config.proofServerApiUrl}`
+        );
+      }
+      const match = Object.values(tls.endpoints).find((e) => e.host === apiHost);
+      if (match) return match.spkiSha256;
+      const available = Object.values(tls.endpoints).map((e) => e.host).join(", ");
+      throw new ChannelBindingError(
+        `attestation.json webserver_tls has no endpoint matching proof-server host '${apiHost}' (available: ${available || "<none>"})`
+      );
+    }
+  };
+  var Session = class {
+    #verifier;
+    #channel;
+    #ttlMs;
+    #onPhase;
+    #closed = false;
+    report;
+    constructor(verifier, report, channel, ttlMs, onPhase) {
+      this.#verifier = verifier;
+      this.report = report;
+      this.#channel = channel;
+      this.#ttlMs = ttlMs;
+      this.#onPhase = onPhase;
+    }
+    async prove(request) {
+      if (this.#closed) throw new Error("session is closed");
+      const expired = Date.now() - this.report.establishedAt > this.#ttlMs;
+      if (expired || !await this.#channel.isUsable()) {
+        await this.#channel.close();
+        const { report, channel } = await this.#verifier._reverify(this.#onPhase);
+        this.report = report;
+        this.#channel = channel;
+      }
+      const emit = (event) => this.#onPhase?.(event);
+      emit({ phase: "prove", status: "started" });
+      try {
+        const response = await this.#channel.prove(request);
+        emit({ phase: "prove", status: "completed", detail: `status=${response.status}` });
+        return response;
+      } catch (cause) {
+        const error = new AttestationVerificationError("prove", "prove call failed", { cause });
+        emit({ phase: "prove", status: "failed", error });
+        throw error;
+      }
+    }
+    async close() {
+      if (this.#closed) return;
+      this.#closed = true;
+      await this.#channel.close();
+    }
+  };
+
+  // src/types.ts
+  var VERIFICATION_PHASES = [
+    "obtain-evidence",
+    "fetch-expected-values",
+    "verify-locally",
+    "warden-verify",
+    "bind-channel",
+    "prove"
+  ];
+  var LOCAL_CHECK_IDS = [
+    "snp-signature-chain",
+    "report-data-binding",
+    "nonce-freshness",
+    "ak-extraction",
+    "report-fields-vs-record",
+    "tpm-quote-signature",
+    "tpm-quote-pcr-digest",
+    "pcrs-0-4-vs-record",
+    "pcr15-recompute"
+  ];
+
+  // src/mocks/fixtures.ts
+  var hexOf = (byte, len) => byte.toString(16).padStart(2, "0").repeat(len);
+  var FIXTURE_SPKI_SHA256 = hexOf(56, 32);
+  var FIXTURE_VCEK = [
+    "-----BEGIN CERTIFICATE-----",
+    "TU9DSy1WQ0VLLUxFQUYtUExBQ0VIT0xERVI=",
+    "-----END CERTIFICATE-----",
+    ""
+  ].join("\n");
+  var FIXTURE_AMD_ROOT_CERTIFICATES = [
+    "-----BEGIN CERTIFICATE-----\nTU9DSy1BTUQtQVJL\n-----END CERTIFICATE-----\n",
+    "-----BEGIN CERTIFICATE-----\nTU9DSy1BTUQtQVNL\n-----END CERTIFICATE-----\n"
+  ];
+  var FIXTURE_WARDEN_TLS_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nTU9DSy1XQVJERU4tVExT\n-----END CERTIFICATE-----\n";
+  var FIXTURE_REGISTRATION_ID = hexOf(30, 32);
+  var FIXTURE_APPLICATION_ID = hexOf(169, 32);
+  var FIXTURE_APP_DISK_ROOTHASH = hexOf(173, 32);
+  var FIXTURE_LAUNCH_MEASUREMENT = hexOf(26, 48);
+  var FIXTURE_IMAGE_ID = hexOf(29, 16);
+  var STATIC_PCRS = {
+    0: hexOf(0, 32),
+    1: hexOf(1, 32),
+    2: hexOf(2, 32),
+    3: hexOf(3, 32),
+    4: hexOf(4, 32),
+    12: hexOf(12, 32),
+    13: hexOf(13, 32)
+  };
+  var FIXTURE_ATTESTATION_JSON = {
+    webserverTls: {
+      mode: "spki",
+      connectHost: "caddy-in-constrained-attestation-generator-network",
+      connectPort: 443,
+      endpoints: {
+        attestation: { host: "attestation.mock.local", spkiSha256: FIXTURE_SPKI_SHA256 },
+        api: { host: "api.mock.local", spkiSha256: FIXTURE_SPKI_SHA256 }
+      }
+    },
+    applicationDiskRoothash: FIXTURE_APP_DISK_ROOTHASH
+  };
+  function buildFixtureEvidence(nonce) {
+    const encoder = new TextEncoder();
+    return {
+      nonce,
+      snpResponse: {
+        // Correct length (1184 bytes), placeholder content.
+        report: new Uint8Array(1184).fill(94),
+        vcek: FIXTURE_VCEK,
+        // Placeholder for the raw HCL runtime-data JSON bytes.
+        runtimeData: encoder.encode(
+          JSON.stringify({
+            keys: [{ kid: "HCLAkPub", kty: "RSA", e: "AQAB", n: "TU9DSw" }],
+            "user-data": "MOCK-USER-DATA"
+          })
+        )
+      },
+      attestationJson: FIXTURE_ATTESTATION_JSON,
+      tpmQuote: {
+        message: new Uint8Array(113).fill(167),
+        // placeholder TPMS_ATTEST
+        signature: new Uint8Array(262).fill(81),
+        // placeholder quote signature
+        pcr: new Uint8Array(1200).fill(15)
+        // placeholder raw tpm2_quote PCR blob
+      }
+    };
+  }
+  function buildFixtureMeasurementRecord() {
+    const appDetails = {
+      name: "Mock Proof Server",
+      description: "placeholder",
+      deployment_url: "https://api.mock.local",
+      application_id: FIXTURE_APPLICATION_ID,
+      attestation_domain_name: "attestation.mock.local",
+      public_key: "MOCK-PUBKEY"
+    };
+    const policyRaw = {
+      imageId: FIXTURE_IMAGE_ID,
+      launch_measurement: FIXTURE_LAUNCH_MEASUREMENT,
+      "microcode-svn": 1,
+      "snpfw-svn": 1
+    };
+    return {
+      registrationId: FIXTURE_REGISTRATION_ID,
+      applicationId: FIXTURE_APPLICATION_ID,
+      version: 1,
+      issuedAt: 178e10,
+      policy: {
+        format: "bare-policy",
+        launchMeasurement: FIXTURE_LAUNCH_MEASUREMENT,
+        imageId: FIXTURE_IMAGE_ID,
+        microcodeSvn: 1,
+        snpfwSvn: 1,
+        raw: policyRaw
+      },
+      pcrs: { ...STATIC_PCRS },
+      applicationDiskRoothash: FIXTURE_APP_DISK_ROOTHASH,
+      policyHash: hexOf(170, 32),
+      pcrsHash: hexOf(187, 32),
+      appHash: hexOf(204, 32),
+      attestationUrl: "https://attestation.mock.local/tee_attestation",
+      tlsMode: "internal",
+      appDetails: {
+        name: "Mock Proof Server",
+        description: "placeholder",
+        deploymentUrl: "https://api.mock.local",
+        applicationId: FIXTURE_APPLICATION_ID,
+        attestationDomainName: "attestation.mock.local",
+        publicKey: "MOCK-PUBKEY",
+        raw: appDetails
+      },
+      attestationBlob: new TextEncoder().encode(JSON.stringify(policyRaw))
+    };
+  }
+  function buildFixtureExpectedValues() {
+    return {
+      record: buildFixtureMeasurementRecord(),
+      revocation: { revoked: false }
+    };
+  }
+  var FIXTURE_CONFIG = {
+    attestationHost: "attestation.mock.local",
+    proofServerApiUrl: "https://api.mock.local",
+    wardenUrl: "https://warden.mock.local",
+    applicationId: FIXTURE_APPLICATION_ID,
+    attestationContractAddress: "0200mockattestationcontractaddress",
+    indexerUrl: "https://indexer.mock.local",
+    amdRootCertificates: FIXTURE_AMD_ROOT_CERTIFICATES,
+    wardenTlsCertificate: FIXTURE_WARDEN_TLS_CERTIFICATE
+  };
+
+  // src/mocks/index.ts
+  var delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var MockEvidenceProvider = class {
+    #latencyMs;
+    /** When set, the returned evidence carries this nonce instead of the requested one (simulates replay). */
+    simulateStaleNonce = false;
+    constructor(options = {}) {
+      this.#latencyMs = options.latencyMs ?? 25;
+    }
+    async obtainEvidence(nonce) {
+      await delay(this.#latencyMs);
+      const effectiveNonce = this.simulateStaleNonce ? "f".repeat(64) : nonce;
+      return buildFixtureEvidence(effectiveNonce);
+    }
+  };
+  var MockLedgerClient = class {
+    #latencyMs;
+    /** Flip to simulate every registration under the application being revoked. */
+    simulateRevoked = false;
+    constructor(options = {}) {
+      this.#latencyMs = options.latencyMs ?? 25;
+    }
+    async fetchExpectedValues(applicationId) {
+      await delay(this.#latencyMs);
+      const values = buildFixtureExpectedValues();
+      values.record.applicationId = applicationId;
+      if (this.simulateRevoked) {
+        values.revocation = { revoked: true, reason: "mock: all registrations revoked" };
+      }
+      return values;
+    }
+  };
+  var MockLocalVerifier = class {
+    #latencyMs;
+    /** Set to a check id to make that (and only that) check fail. */
+    failCheck;
+    constructor(options = {}) {
+      this.#latencyMs = options.latencyMs ?? 25;
+      this.failCheck = options.failCheck;
+    }
+    async verify(evidence, expected, _amdRootCertificates) {
+      await delay(this.#latencyMs);
+      const checks = LOCAL_CHECK_IDS.map((id) => {
+        if (id === this.failCheck) {
+          return { id, status: "failed", detail: "mock: injected failure", mocked: true };
+        }
+        return { id, status: "passed", detail: "mock: not actually verified", mocked: true };
+      });
+      if (evidence.attestationJson.applicationDiskRoothash !== expected.record.applicationDiskRoothash) {
+        const idx = checks.findIndex((c) => c.id === "pcr15-recompute");
+        checks[idx] = {
+          id: "pcr15-recompute",
+          status: "failed",
+          detail: "attestation.json app-disk roothash does not match on-chain record",
+          mocked: true
+        };
+      }
+      return { checks, ok: checks.every((c) => c.status === "passed") };
+    }
+  };
+  var MockWardenClient = class {
+    #latencyMs;
+    /** Flip to simulate the Warden rejecting the evidence. */
+    simulateRejection = false;
+    constructor(options = {}) {
+      this.#latencyMs = options.latencyMs ?? 25;
+    }
+    async verifyAttestation(_registrationId, _evidence) {
+      await delay(this.#latencyMs);
+      if (this.simulateRejection) {
+        return { verified: false, detail: "mock: reproducibility check failed" };
+      }
+      return {
+        verified: true,
+        onChainRecordId: "mock-verification-record-0001",
+        detail: "mock: warden accepted"
+      };
+    }
+  };
+  var MockChannelBinder = class {
+    #latencyMs;
+    /** Flip to simulate the presented cert's SPKI not matching the attested pin (MITM). */
+    simulateBindingFailure = false;
+    /** All channels handed out so far (lets tests trigger reboot mid-session). */
+    channels = [];
+    constructor(options = {}) {
+      this.#latencyMs = options.latencyMs ?? 25;
+    }
+    async bind(_proofServerApiUrl, attestedSpkiSha256) {
+      await delay(this.#latencyMs);
+      if (this.simulateBindingFailure) {
+        throw new ChannelBindingError(
+          "mock: presented certificate SPKI does not match the attested pin"
+        );
+      }
+      const channel = new MockBoundChannel(attestedSpkiSha256, this.#latencyMs);
+      this.channels.push(channel);
+      return channel;
+    }
+  };
+  var MockBoundChannel = class {
+    pinnedSpkiSha256;
+    #latencyMs;
+    #usable = true;
+    #closed = false;
+    /** Number of prove() calls served over this channel. */
+    proveCalls = 0;
+    constructor(pinnedSpkiSha256, latencyMs) {
+      this.pinnedSpkiSha256 = pinnedSpkiSha256;
+      this.#latencyMs = latencyMs;
+    }
+    /** Simulates a cert rotation (e.g. VM reboot): the pinned SPKI stops matching. */
+    simulateReboot() {
+      this.#usable = false;
+    }
+    async isUsable() {
+      return this.#usable && !this.#closed;
+    }
+    async prove(request) {
+      if (this.#closed) throw new Error("channel is closed");
+      if (!this.#usable) throw new ChannelBindingError("mock: pinned SPKI no longer matches");
+      await delay(this.#latencyMs);
+      this.proveCalls += 1;
+      return {
+        status: 200,
+        body: new TextEncoder().encode(
+          JSON.stringify({ mock: true, proof: "MOCK-PROOF", echoBytes: request.body.length })
+        ),
+        headers: { "content-type": "application/json" }
+      };
+    }
+    async close() {
+      this.#closed = true;
+    }
+  };
+  function createMockDependencies(options = {}) {
+    return {
+      evidenceProvider: new MockEvidenceProvider(options),
+      ledgerClient: new MockLedgerClient(options),
+      localVerifier: new MockLocalVerifier(options),
+      wardenClient: new MockWardenClient(options),
+      channelBinder: new MockChannelBinder(options)
+    };
+  }
+
+  // demo/main.ts
+  var PHASE_LABELS = {
+    "obtain-evidence": "1 \xB7 Obtain evidence",
+    "fetch-expected-values": "2 \xB7 Fetch expected values",
+    "verify-locally": "3 \xB7 Verify locally (AMD-rooted)",
+    "warden-verify": "4 \xB7 Warden verify",
+    "bind-channel": "5 \xB7 Bind TLS channel",
+    prove: "6 \xB7 Prove"
+  };
+  var PHASE_SUBTITLES = {
+    "obtain-evidence": "GET /tee_attestation + attestation.json",
+    "fetch-expected-values": "resolve latest non-revoked on-chain registration",
+    "verify-locally": "nine checks rooted in the shipped AMD ARK/ASK",
+    "warden-verify": "POST /dapps/verify_attestation (defense-in-depth)",
+    "bind-channel": "pin the API cert SPKI attested in PCR15",
+    prove: "POST /prove over the pinned connection"
+  };
+  var CHECK_LABELS = {
+    "snp-signature-chain": "SNP report signature \u2192 VCEK \u2192 shipped ARK/ASK",
+    "report-data-binding": "report_data == SHA-256(runtime_data)",
+    "nonce-freshness": "user-data == SHA-256(canonical nonce)",
+    "ak-extraction": 'AK from runtime_data["keys"] (HCLAkPub)',
+    "report-fields-vs-record": "launch measurement / imageId / SVNs vs record",
+    "tpm-quote-signature": "TPM quote signature verifies against the AK",
+    "tpm-quote-pcr-digest": "pcrDigest covers the returned PCR bank",
+    "pcrs-0-4-vs-record": "PCR 0\u20134 equal the on-chain record",
+    "pcr15-recompute": "PCR15 recomputed from attestation.json"
+  };
+  var CONFIG_FIELDS = [
+    { key: "attestationHost", label: "Attestation host" },
+    { key: "proofServerApiUrl", label: "Proof-server API URL" },
+    { key: "applicationId", label: "Application ID (SHA-256 of app key)" },
+    { key: "attestationContractAddress", label: "Attestation contract address" },
+    { key: "indexerUrl", label: "Indexer (GraphQL)" },
+    { key: "wardenUrl", label: "Warden URL" }
+  ];
+  var now = () => typeof performance !== "undefined" ? performance.now() : Date.now();
+  function el(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") node.className = v;
+      else node.setAttribute(k, v);
+    }
+    for (const c of children) node.append(typeof c === "string" ? document.createTextNode(c) : c);
+    return node;
+  }
+  function boot() {
+    const app = document.getElementById("app");
+    app.append(buildLayout());
+  }
+  function buildLayout() {
+    const config = { ...FIXTURE_CONFIG };
+    const toggles = { revoked: false, failCheck: "", wardenReject: false, bindingFail: false };
+    const stepsHost = el("div", { class: "steps", id: "steps" });
+    const summary = el("div", { class: "summary", id: "summary" });
+    const proveBtn = el("button", { class: "prove", id: "prove" }, "Prove");
+    const resetBtn = el("button", { class: "reset", id: "reset" }, "Reset");
+    const run = async () => {
+      proveBtn.setAttribute("disabled", "true");
+      resetBtn.removeAttribute("disabled");
+      await runFlow(config, toggles, stepsHost, summary);
+      proveBtn.removeAttribute("disabled");
+    };
+    proveBtn.addEventListener("click", () => void run());
+    resetBtn.addEventListener("click", () => {
+      renderSteps(stepsHost, /* @__PURE__ */ new Map());
+      summary.textContent = "";
+      summary.className = "summary";
+    });
+    renderSteps(stepsHost, /* @__PURE__ */ new Map());
+    const left = el(
+      "aside",
+      { class: "pane left" },
+      el("h2", {}, "Configuration"),
+      el("p", { class: "muted" }, "Shipped in Lace via VerifierConfig. Editable here for the demo; the mocked pipeline ignores the values and simulates each phase."),
+      buildConfigForm(config),
+      el("h3", {}, "Simulate failures"),
+      buildToggles(toggles),
+      el("div", { class: "actions" }, proveBtn, resetBtn)
+    );
+    const right = el("section", { class: "pane right" }, el("h2", {}, "Verification flow"), summary, stepsHost);
+    return el("div", { class: "grid" }, left, right);
+  }
+  function buildConfigForm(config) {
+    const form = el("div", { class: "config" });
+    for (const { key, label } of CONFIG_FIELDS) {
+      const input = el("input", { type: "text", value: String(config[key] ?? "") });
+      input.addEventListener("input", () => {
+        config[key] = input.value;
+      });
+      form.append(el("label", {}, el("span", {}, label), input));
+    }
+    return form;
+  }
+  function buildToggles(toggles) {
+    const wrap = el("div", { class: "toggles" });
+    const checkbox = (labelText, onChange) => {
+      const cb = el("input", { type: "checkbox" });
+      cb.addEventListener("change", () => onChange(cb.checked));
+      return el("label", { class: "cb" }, cb, el("span", {}, labelText));
+    };
+    wrap.append(checkbox("Phase 2 \u2014 registration revoked", (v) => toggles.revoked = v));
+    wrap.append(checkbox("Phase 4 \u2014 Warden rejects", (v) => toggles.wardenReject = v));
+    wrap.append(checkbox("Phase 5 \u2014 channel binding fails", (v) => toggles.bindingFail = v));
+    const select = el("select", {});
+    select.append(el("option", { value: "" }, "Phase 3 \u2014 no failing check"));
+    for (const id of LOCAL_CHECK_IDS) select.append(el("option", { value: id }, `Phase 3 \u2014 fail: ${id}`));
+    select.addEventListener("change", () => toggles.failCheck = select.value);
+    wrap.append(el("label", { class: "cb" }, select));
+    return wrap;
+  }
+  function renderSteps(host, states) {
+    host.replaceChildren();
+    for (const phase of VERIFICATION_PHASES) {
+      const s = states.get(phase) ?? { status: "pending" };
+      const dot = el("span", { class: `dot ${s.status}` });
+      const timing = el("span", { class: "timing" }, s.ms !== void 0 ? `${Math.round(s.ms)} ms` : "");
+      const head = el(
+        "div",
+        { class: "step-head" },
+        dot,
+        el("div", { class: "step-titles" }, el("span", { class: "step-title" }, PHASE_LABELS[phase]), el("span", { class: "step-sub" }, s.detail ?? PHASE_SUBTITLES[phase])),
+        timing
+      );
+      const step = el("div", { class: `step ${s.status}` }, head);
+      if (phase === "verify-locally" && s.checks) {
+        const list = el("div", { class: "checks" });
+        for (const c of s.checks) {
+          list.append(
+            el(
+              "div",
+              { class: `check ${c.status}` },
+              el("span", { class: `mini ${c.status}` }),
+              el("span", { class: "check-label" }, CHECK_LABELS[c.id] ?? c.id),
+              el("span", { class: "check-detail" }, c.mocked ? "mocked" : c.detail)
+            )
+          );
+        }
+        step.append(list);
+      }
+      host.append(step);
+    }
+  }
+  async function runFlow(config, toggles, host, summary) {
+    const states = /* @__PURE__ */ new Map();
+    const startedAt = /* @__PURE__ */ new Map();
+    const render = () => renderSteps(host, states);
+    render();
+    summary.textContent = "Running\u2026";
+    summary.className = "summary running";
+    const deps = createMockDependencies({ latencyMs: 450 });
+    deps.ledgerClient.simulateRevoked = toggles.revoked;
+    deps.wardenClient.simulateRejection = toggles.wardenReject;
+    deps.channelBinder.simulateBindingFailure = toggles.bindingFail;
+    if (toggles.failCheck) deps.localVerifier.failCheck = toggles.failCheck;
+    const onPhase = (event) => {
+      if (event.status === "started") {
+        startedAt.set(event.phase, now());
+        states.set(event.phase, { status: "running" });
+      } else {
+        const ms = now() - (startedAt.get(event.phase) ?? now());
+        const prev = states.get(event.phase) ?? { status: "pending" };
+        states.set(event.phase, {
+          ...prev,
+          status: event.status === "completed" ? "done" : "failed",
+          ms,
+          detail: event.status === "failed" ? event.error.message : "detail" in event ? event.detail : void 0
+        });
+      }
+      render();
+    };
+    const verifier = new AttestationVerifier(deps, config);
+    try {
+      const session = await verifier.establishVerifiedSession(onPhase);
+      const local = states.get("verify-locally");
+      if (local) {
+        local.checks = session.report.localVerification.checks;
+        render();
+      }
+      await session.prove({ body: new TextEncoder().encode('{"demo":"proof-request"}') });
+      summary.textContent = "\u2713 Session verified and /prove succeeded";
+      summary.className = "summary ok";
+      await session.close();
+    } catch (err) {
+      const e = err;
+      summary.textContent = `\u2717 Verification failed at "${e.phase ?? "?"}": ${e.message ?? String(err)}`;
+      summary.className = "summary fail";
+    }
+  }
+  boot();
+})();
+
+</script>
+  </body>
+</html>

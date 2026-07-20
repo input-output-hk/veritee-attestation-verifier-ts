@@ -154,6 +154,17 @@ Trust anchors (AMD ARK/ASK roots, attestation contract address + indexer, pinned
 npm install
 npm test          # vitest — the tests double as integration examples
 npm run build     # tsc → dist/
+npm run demo      # build the self-contained Lace simulator → demo/index.html
 ```
 
 Layout: `src/types.ts` (domain types), `src/phases/*` (one interface per phase, with implementation notes), `src/verifier.ts` (orchestrator + session), `src/pcr15.ts` (real PCR15 math), `src/mocks/*` (mock implementations + fixtures).
+
+## Demo — Lace UI simulator
+
+`npm run demo` bundles the browser-safe **mocked** pipeline into a single self-contained
+`demo/index.html` (all JS inlined; no server, no network — open it directly). It mirrors how the
+flow would look from the Lace wallet: a config pane and a **Prove** button on the left, and the six
+phases executing on the right with per-phase timing, the nine local checks expanded under
+`verify-locally`, and toggles to inject failures (revoked registration, a failing check, Warden
+rejection, channel-binding failure). It only reaches the mock path, so none of the Node/WASM
+dependencies (pkijs, compact-runtime, undici) are pulled in.
