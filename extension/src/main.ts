@@ -27,7 +27,7 @@ const CONFIG = {
 };
 
 const CONFIG_FIELDS: { key: keyof typeof CONFIG; label: string }[] = [
-  { key: 'attestationHost', label: 'Attestation host (fetched live)' },
+  { key: 'attestationHost', label: 'Proof Server Attestation Host' },
   { key: 'applicationId', label: 'Application ID (SHA-256 of app key)' },
   { key: 'attestationContractAddress', label: 'Attestation contract address' },
   { key: 'indexerUrl', label: 'Indexer (GraphQL)' },
