@@ -1,23 +1,25 @@
+import { computeExpectedPcr15 } from '../../pcr15.js';
 import type { LocalVerifier } from '../localVerify.js';
 import type {
   AttestationEvidence,
   CheckResult,
   ExpectedValues,
+  HexString,
   LocalCheckId,
   LocalVerificationResult,
   PemString,
+  WebserverTls,
 } from '../../types.js';
-import { extractHclAkPub, verifyNonceFreshness, verifyReportDataBinding } from './binding.js';
+import { extractHclAkPub, verifyNonceFreshness, verifyReportDataBinding, type HclAkPub } from './binding.js';
 import { verifyReportFieldsVsRecord } from './reportFields.js';
 import { verifySnpSignatureChain } from './snpChain.js';
 import { parseSnpReport, type SnpReport } from './snpReport.js';
+import { parseTpmsAttest, verifyPcrBank, verifyTpmQuoteSignature } from './tpmQuote.js';
 
-/**
- * Real {@link LocalVerifier} for the AMD-rooted checks. Phase 3a implements the
- * SNP-report-rooted checks 1–5 for real; the TPM-quote and PCR checks 6–9 are
- * still reported as mocked (passed) until phase 3b lands, so the pipeline runs
- * end-to-end without them blocking.
- */
+/** PCR indices compared against the on-chain record (PCR15 is checked separately). */
+const STATIC_PCR_INDICES = [0, 1, 2, 3, 4] as const;
+
+/** Real {@link LocalVerifier} — the nine AMD-rooted checks (issue #3). */
 export class RealLocalVerifier implements LocalVerifier {
   async verify(
     evidence: AttestationEvidence,
@@ -27,8 +29,6 @@ export class RealLocalVerifier implements LocalVerifier {
     const checks: CheckResult[] = [];
     const real = (id: LocalCheckId, r: { ok: boolean; detail: string }) =>
       checks.push({ id, status: r.ok ? 'passed' : 'failed', detail: r.detail, mocked: false });
-    const pending = (id: LocalCheckId) =>
-      checks.push({ id, status: 'passed', detail: 'not yet implemented (phase 3b)', mocked: true });
 
     let report: SnpReport | null = null;
     let parseError = '';
@@ -61,8 +61,9 @@ export class RealLocalVerifier implements LocalVerifier {
     real('nonce-freshness', await verifyNonceFreshness(evidence.snpResponse.runtimeData, evidence.nonce));
 
     // 4 — ak-extraction
+    let ak: HclAkPub | null = null;
     try {
-      extractHclAkPub(evidence.snpResponse.runtimeData);
+      ak = extractHclAkPub(evidence.snpResponse.runtimeData);
       real('ak-extraction', { ok: true, detail: 'HCLAkPub extracted from runtime_data' });
     } catch (e) {
       real('ak-extraction', { ok: false, detail: (e as Error).message });
@@ -75,12 +76,118 @@ export class RealLocalVerifier implements LocalVerifier {
       real('report-fields-vs-record', verifyReportFieldsVsRecord(report, expected.record));
     }
 
-    // 6–9 — TPM quote + PCR checks (phase 3b)
-    pending('tpm-quote-signature');
-    pending('tpm-quote-pcr-digest');
-    pending('pcrs-0-4-vs-record');
-    pending('pcr15-recompute');
+    // 6 — tpm-quote-signature (against the HCLAkPub from check 4)
+    if (!ak) {
+      real('tpm-quote-signature', { ok: false, detail: 'no HCLAkPub available' });
+    } else {
+      real(
+        'tpm-quote-signature',
+        await verifyTpmQuoteSignature(evidence.tpmQuote.message, evidence.tpmQuote.signature, ak),
+      );
+    }
+
+    // 7 — tpm-quote-pcr-digest: parse the quote + PCR bank and prove the bank is
+    // the one the AK signed. The verified bank feeds checks 8 and 9.
+    let bank: Map<number, HexString> | null = null;
+    try {
+      const attest = parseTpmsAttest(evidence.tpmQuote.message);
+      const result = await verifyPcrBank(attest, evidence.tpmQuote.pcr);
+      real('tpm-quote-pcr-digest', result);
+      if (result.ok && result.bank) bank = result.bank;
+    } catch (e) {
+      real('tpm-quote-pcr-digest', { ok: false, detail: (e as Error).message });
+    }
+
+    // 8 — pcrs-0-4-vs-record
+    real('pcrs-0-4-vs-record', comparePcrs0to4(bank, expected.record.pcrs));
+
+    // 9 — pcr15-recompute
+    real('pcr15-recompute', await verifyPcr15(bank, evidence, expected));
 
     return { checks, ok: checks.every((c) => c.status === 'passed') };
   }
+}
+
+function comparePcrs0to4(
+  bank: Map<number, HexString> | null,
+  recordPcrs: Partial<Record<number, HexString>>,
+): { ok: boolean; detail: string } {
+  if (!bank) return { ok: false, detail: 'no verified PCR bank (pcr-digest check failed)' };
+  for (const idx of STATIC_PCR_INDICES) {
+    const quoted = bank.get(idx);
+    const expected = recordPcrs[idx];
+    if (!quoted) return { ok: false, detail: `quote is missing PCR${idx}` };
+    if (!expected) return { ok: false, detail: `on-chain record is missing PCR${idx}` };
+    if (quoted.toLowerCase() !== expected.toLowerCase()) {
+      return { ok: false, detail: `PCR${idx} mismatch (quoted ${quoted}, record ${expected})` };
+    }
+  }
+  return { ok: true, detail: 'PCR 0–4 match the on-chain record' };
+}
+
+async function verifyPcr15(
+  bank: Map<number, HexString> | null,
+  evidence: AttestationEvidence,
+  expected: ExpectedValues,
+): Promise<{ ok: boolean; detail: string }> {
+  if (!bank) return { ok: false, detail: 'no verified PCR bank (pcr-digest check failed)' };
+  const quoted = bank.get(15);
+  if (!quoted) return { ok: false, detail: 'quote is missing PCR15' };
+
+  // Cross-check the app-disk roothash in attestation.json against the on-chain record.
+  const ajRoot = evidence.attestationJson.applicationDiskRoothash.toLowerCase();
+  const recordRoot = expected.record.applicationDiskRoothash.toLowerCase();
+  if (ajRoot !== recordRoot) {
+    return { ok: false, detail: 'attestation.json app-disk roothash != on-chain record' };
+  }
+
+  const tls = evidence.attestationJson.webserverTls;
+  if (tls.mode !== 'spki') {
+    return { ok: false, detail: `PCR15 recompute unsupported for webserver_tls mode '${tls.mode}'` };
+  }
+  // computeExpectedPcr15 rejects a malformed (non-hex) roothash; keep that a
+  // failed check rather than letting it throw out of verify() (the LocalVerifier
+  // contract is to return failed checks, never throw).
+  let expectedPcr15: HexString;
+  try {
+    const boundValue = new TextEncoder().encode(canonicalWebserverTls(tls));
+    expectedPcr15 = await computeExpectedPcr15(ajRoot, boundValue);
+  } catch (e) {
+    return { ok: false, detail: `PCR15 recompute failed: ${(e as Error).message}` };
+  }
+  if (expectedPcr15.toLowerCase() !== quoted.toLowerCase()) {
+    return { ok: false, detail: `PCR15 mismatch (recomputed ${expectedPcr15}, quoted ${quoted})` };
+  }
+  return { ok: true, detail: 'PCR15 matches the recomputed value from attestation.json' };
+}
+
+/**
+ * Rebuilds the exact canonical JSON the TEE hashed into PCR15: the original
+ * snake_case `webserver_tls` object serialized with sorted keys and compact
+ * separators (matching Python `json.dumps(sort_keys=True, separators=(",",":"))`).
+ */
+function canonicalWebserverTls(tls: WebserverTls): string {
+  const endpoints: Record<string, { host: string; spki_sha256: string }> = {};
+  for (const [role, ep] of Object.entries(tls.endpoints)) {
+    endpoints[role] = { host: ep.host, spki_sha256: ep.spkiSha256 };
+  }
+  return canonicalize({
+    mode: tls.mode,
+    connect_host: tls.connectHost,
+    connect_port: tls.connectPort,
+    endpoints,
+  });
+}
+
+/** Deterministic JSON with recursively sorted keys and no whitespace. */
+function canonicalize(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    return `{${Object.keys(obj)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalize(obj[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
 }
