@@ -48,6 +48,21 @@ export {
   type RevocationEntry,
 } from './phases/ledger/decode.js';
 export type { LocalVerifier } from './phases/localVerify.js';
+export { RealLocalVerifier } from './phases/verify/realLocalVerifier.js';
+export {
+  parseSnpReport,
+  SNP_REPORT_SIZE,
+  type SnpReport,
+  type TcbVersion,
+} from './phases/verify/snpReport.js';
+export {
+  verifyReportDataBinding,
+  verifyNonceFreshness,
+  extractHclAkPub,
+  type HclAkPub,
+} from './phases/verify/binding.js';
+export { verifySnpSignatureChain } from './phases/verify/snpChain.js';
+export { verifyReportFieldsVsRecord } from './phases/verify/reportFields.js';
 export type { WardenClient } from './phases/warden.js';
 export type { ChannelBinder } from './phases/channel.js';
 export {

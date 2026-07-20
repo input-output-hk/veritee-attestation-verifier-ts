@@ -33,6 +33,7 @@
     "vitest": "^2.0.0"
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "^0.14.0"
+    "@midnight-ntwrk/compact-runtime": "^0.14.0",
+    "pkijs": "^3.4.0"
   }
 }

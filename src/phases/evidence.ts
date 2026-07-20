@@ -1,4 +1,5 @@
 import { AttestationVerificationError } from '../errors.js';
+import { base64ToBytes } from '../pcr15.js';
 import type { AttestationEvidence, HexString, VerifierConfig } from '../types.js';
 
 /**
@@ -331,12 +332,7 @@ function requireField(value: string | undefined, field: string): string {
 /** Decodes standard base64 (as emitted by the server) into raw bytes. */
 function decodeBase64(b64: string, field: string): Uint8Array {
   try {
-    const binary = atob(b64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
+    return base64ToBytes(b64);
   } catch (cause) {
     throw new AttestationVerificationError(
       'obtain-evidence',
