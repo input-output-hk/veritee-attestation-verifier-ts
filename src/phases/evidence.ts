@@ -1,5 +1,5 @@
 import { AttestationVerificationError } from '../errors.js';
-import type { AttestationEvidence, HexString } from '../types.js';
+import type { AttestationEvidence, HexString, VerifierConfig } from '../types.js';
 
 /**
  * Phase 1 — Obtain evidence.
@@ -127,6 +127,19 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
   }
 
   /**
+   * Constructs a provider from the shared {@link VerifierConfig}, so the config
+   * is the single source of truth for the attestation host (no divergence
+   * between config and provider options). `options` may override transport
+   * concerns (`fetchImpl`, `insecureTls`) or the derived URLs.
+   */
+  static fromConfig(
+    config: Pick<VerifierConfig, 'attestationHost'>,
+    options: Omit<RawSnpEvidenceProviderOptions, 'host'> = {},
+  ): RawSnpEvidenceProvider {
+    return new RawSnpEvidenceProvider({ host: config.attestationHost, ...options });
+  }
+
+  /**
    * Releases the undici connection pool created for insecure-TLS fetches, if
    * any. Optional — call it when a provider is discarded in a long-running
    * process to avoid holding a pool open for the process lifetime.
@@ -207,10 +220,10 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
     );
 
     const tls = body.webserver_tls;
-    if (!tls || typeof tls !== 'object') {
+    if (!tls || typeof tls !== 'object' || Array.isArray(tls)) {
       throw new AttestationVerificationError(
         'obtain-evidence',
-        "attestation.json is missing required field 'webserver_tls'",
+        "attestation.json field 'webserver_tls' is missing or not an object",
       );
     }
     const wireEndpoints = tls.endpoints ?? {};

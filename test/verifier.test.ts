@@ -92,11 +92,31 @@ describe('failure injection per phase', () => {
     await expect(verifier.establishVerifiedSession()).rejects.toThrow(WardenRejectedError);
   });
 
-  it('phase 5: certificate not chaining to the attested CA aborts the pipeline', async () => {
+  it('phase 5: SPKI pin not matching the attested value aborts the pipeline', async () => {
     const deps = fastMocks();
     deps.channelBinder.simulateBindingFailure = true;
     const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
     await expect(verifier.establishVerifiedSession()).rejects.toThrow(ChannelBindingError);
+  });
+
+  it('phase 5: binds using the pin for the endpoint matching the proof-server host', async () => {
+    const deps = fastMocks();
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+    const session = await verifier.establishVerifiedSession();
+    // FIXTURE_CONFIG.proofServerApiUrl host is api.mock.local → the api endpoint pin.
+    expect(deps.channelBinder.channels[0]!.pinnedSpkiSha256).toBe('38'.repeat(32));
+    await session.close();
+  });
+
+  it('phase 5: fails when no attested endpoint matches the proof-server host', async () => {
+    const deps = fastMocks();
+    const verifier = new AttestationVerifier(deps, {
+      ...FIXTURE_CONFIG,
+      proofServerApiUrl: 'https://unlisted.mock.local',
+    });
+    const error = await verifier.establishVerifiedSession().catch((e) => e);
+    expect(error).toBeInstanceOf(ChannelBindingError);
+    expect(error.message).toMatch(/unlisted\.mock\.local/);
   });
 
   it('emits a failed phase event so the UI can pinpoint where it broke', async () => {

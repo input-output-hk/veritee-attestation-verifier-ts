@@ -118,6 +118,18 @@ describe('RawSnpEvidenceProvider (against captured live fixtures)', () => {
     expect(calls.some((u) => u === `https://${HOST}/attestation.json`)).toBe(true);
   });
 
+  it('fromConfig derives the host from VerifierConfig.attestationHost', async () => {
+    const { impl, calls } = stubFetch();
+    const provider = RawSnpEvidenceProvider.fromConfig(
+      { attestationHost: HOST },
+      { fetchImpl: impl },
+    );
+    await provider.obtainEvidence('00');
+
+    expect(calls.some((u) => u === `https://${HOST}/tee_attestation?nonce=00`)).toBe(true);
+    expect(calls.some((u) => u === `https://${HOST}/attestation.json`)).toBe(true);
+  });
+
   it('invokes the default global fetch with a valid receiver (no illegal invocation)', async () => {
     // Regression: globalThis.fetch must be bound, else `this.#fetch(...)` calls
     // it with the provider as receiver, which throws in browser/renderer runtimes.

@@ -89,6 +89,9 @@ const evidenceProvider = new RawSnpEvidenceProvider({
   host: 'attestation.proofserver.wastedp.io',
   // fetchImpl?: supply a transport for your runtime (optional; see TLS note below)
 });
+
+// Or build it from the shared VerifierConfig so the host is single-sourced:
+const fromConfig = RawSnpEvidenceProvider.fromConfig(config /* { attestationHost, … } */);
 ```
 
 From one attestation `host` it derives the two HTTPS endpoints — `https://<host>/tee_attestation?nonce=…`

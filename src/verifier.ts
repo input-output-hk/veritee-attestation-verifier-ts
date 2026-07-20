@@ -12,6 +12,7 @@ import type { WardenClient } from './phases/warden.js';
 import type { ChannelBinder } from './phases/channel.js';
 import type {
   BoundChannel,
+  HexString,
   PhaseEvent,
   PhaseListener,
   ProveRequest,
@@ -19,6 +20,7 @@ import type {
   VerificationPhase,
   VerificationReport,
   VerifierConfig,
+  WebserverTls,
 } from './types.js';
 
 const DEFAULT_SESSION_TTL_MS = 60 * 60 * 1000;
@@ -145,12 +147,7 @@ export class AttestationVerifier {
 
     // Phase 5 — bind the TLS channel to the PCR15-attested SPKI pin.
     const channel = await run('bind-channel', () => {
-      const apiPin = evidence.attestationJson.webserverTls.endpoints['api']?.spkiSha256;
-      if (!apiPin) {
-        throw new ChannelBindingError(
-          "attestation.json webserver_tls has no 'api' endpoint SPKI pin",
-        );
-      }
+      const apiPin = this.#resolveApiSpkiPin(evidence.attestationJson.webserverTls);
       return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, apiPin);
     });
 
@@ -163,6 +160,31 @@ export class AttestationVerifier {
       establishedAt: Date.now(),
     };
     return { report, channel };
+  }
+
+  /**
+   * Picks the SPKI pin for the endpoint we actually connect to: the one whose
+   * host equals the proof-server API host. Selecting by host (not a hardcoded
+   * role name) keeps the pin and the connection target from silently diverging.
+   */
+  #resolveApiSpkiPin(tls: WebserverTls): HexString {
+    let apiHost: string;
+    try {
+      apiHost = new URL(this.#config.proofServerApiUrl).hostname;
+    } catch {
+      throw new ChannelBindingError(
+        `invalid proofServerApiUrl: ${this.#config.proofServerApiUrl}`,
+      );
+    }
+    const match = Object.values(tls.endpoints).find((e) => e.host === apiHost);
+    if (match) return match.spkiSha256;
+    const available = Object.values(tls.endpoints)
+      .map((e) => e.host)
+      .join(', ');
+    throw new ChannelBindingError(
+      `attestation.json webserver_tls has no endpoint matching proof-server host '${apiHost}'` +
+        ` (available: ${available || '<none>'})`,
+    );
   }
 }
 

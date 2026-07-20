@@ -282,25 +282,37 @@ export type PhaseEvent =
 
 export type PhaseListener = (event: PhaseEvent) => void;
 
-/** Static configuration; trust anchors here are shipped in Lace, never fetched. */
+/**
+ * Static configuration; trust anchors here are shipped in Lace, never fetched.
+ *
+ * Two kinds of fields live here: those the `AttestationVerifier` orchestrator
+ * reads directly (`dappId`, `amdRootCertificates`, `proofServerApiUrl`,
+ * `sessionTtlMs`), and those that are inputs for constructing the phase
+ * dependencies — consumed by the corresponding provider factory (e.g.
+ * `RawSnpEvidenceProvider.fromConfig` reads `attestationHost`), not by the
+ * orchestrator itself. Build your dependencies from this same config so the
+ * two never diverge.
+ */
 export interface VerifierConfig {
-  /** e.g. "https://attestation.<domain>/tee_attestation" — raw-mode report endpoint. */
-  attestationServerUrl: string;
-  /** Caddy-served attestation.json URL (attestation hostname). */
-  attestationJsonUrl: string;
+  /**
+   * Temenos attestation host, e.g. "attestation.<domain>". The evidence
+   * provider derives both endpoints from it — `https://<host>/tee_attestation`
+   * and `https://<host>/attestation.json` (see `RawSnpEvidenceProvider.fromConfig`).
+   */
+  attestationHost: string;
   /** Proof-server API base URL (Caddy API hostname → :6300). */
   proofServerApiUrl: string;
-  /** Warden base URL. */
+  /** Warden base URL (input for the WardenClient). */
   wardenUrl: string;
   /** The proof server's dapp id on the attestation contract. */
   dappId: string;
-  /** Attestation contract address (expected values registry). */
+  /** Attestation contract address (input for the LedgerClient). */
   attestationContractAddress: string;
-  /** Indexer endpoint used to query the attestation contract. */
+  /** Indexer endpoint used to query the attestation contract (input for the LedgerClient). */
   indexerUrl: string;
   /** AMD KDS root certificates (ARK/ASK), shipped in the Lace binary. */
   amdRootCertificates: PemString[];
-  /** Pinned Warden TLS certificate, shipped in the Lace binary. */
+  /** Pinned Warden TLS certificate (input for the WardenClient). */
   wardenTlsCertificate: PemString;
   /**
    * Session TTL in milliseconds. A verified session re-runs phases 1–5 when

@@ -127,8 +127,7 @@ export function buildFixtureExpectedValues(): ExpectedValues {
 
 /** A ready-to-use config for wiring the mocked pipeline in Lace. */
 export const FIXTURE_CONFIG: VerifierConfig = {
-  attestationServerUrl: 'https://attestation.mock.local/tee_attestation',
-  attestationJsonUrl: 'https://attestation.mock.local/attestation.json',
+  attestationHost: 'attestation.mock.local',
   proofServerApiUrl: 'https://api.mock.local',
   wardenUrl: 'https://warden.mock.local',
   dappId: FIXTURE_DAPP_ID,
