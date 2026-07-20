@@ -145,8 +145,16 @@ async function verifyPcr15(
   if (tls.mode !== 'spki') {
     return { ok: false, detail: `PCR15 recompute unsupported for webserver_tls mode '${tls.mode}'` };
   }
-  const boundValue = new TextEncoder().encode(canonicalWebserverTls(tls));
-  const expectedPcr15 = await computeExpectedPcr15(ajRoot, boundValue);
+  // computeExpectedPcr15 rejects a malformed (non-hex) roothash; keep that a
+  // failed check rather than letting it throw out of verify() (the LocalVerifier
+  // contract is to return failed checks, never throw).
+  let expectedPcr15: HexString;
+  try {
+    const boundValue = new TextEncoder().encode(canonicalWebserverTls(tls));
+    expectedPcr15 = await computeExpectedPcr15(ajRoot, boundValue);
+  } catch (e) {
+    return { ok: false, detail: `PCR15 recompute failed: ${(e as Error).message}` };
+  }
   if (expectedPcr15.toLowerCase() !== quoted.toLowerCase()) {
     return { ok: false, detail: `PCR15 mismatch (recomputed ${expectedPcr15}, quoted ${quoted})` };
   }

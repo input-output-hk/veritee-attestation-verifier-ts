@@ -279,4 +279,13 @@ describe('RealLocalVerifier — negative vectors', () => {
     const { checks } = await run(ev, exp); // …but PCR15 no longer matches
     expect(check(checks, 'pcr15-recompute').status).toBe('failed');
   });
+
+  it('a malformed (non-hex) roothash fails the check instead of throwing', async () => {
+    const ev = buildEvidence();
+    ev.attestationJson = { ...ev.attestationJson, applicationDiskRoothash: 'not-hex!' };
+    const exp = buildExpected();
+    exp.record.applicationDiskRoothash = 'not-hex!'; // pass the cross-check, hit computeExpectedPcr15
+    const result = await run(ev, exp); // must resolve, not reject
+    expect(check(result.checks, 'pcr15-recompute').status).toBe('failed');
+  });
 });
