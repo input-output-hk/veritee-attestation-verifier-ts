@@ -77,10 +77,11 @@ deps.channelBinder.channels[0].simulateReboot();   // mid-session CA rotation
 | **Phase 1 — `RawSnpEvidenceProvider`** (fetch + parse VM evidence) | **Real** (issue #1) |
 | **Phase 2 — `RealLedgerClient`** (resolve on-chain registration) | **Real** (issue #2) |
 | **Phase 3 — `RealLocalVerifier`** all 9 checks (SNP report + VCEK chain, bindings, report fields, TPM quote, PCRs) | **Real** (issue #3) |
+| **Phase 4 — `RealWardenClient`** (`verify_attestation`, defense-in-depth) | **Real** (issue #4) |
 | PCR15 recomputation (`computeExpectedPcr15`, `extendPcr`) | **Real** (pure WebCrypto SHA-256) |
 | Nonce generation | **Real** (`crypto.getRandomValues`) |
 | attestation.json ↔ on-chain roothash cross-check | **Real** (inside the mock verifier) |
-| Everything else (TPM quote, PCR checks, Warden, TLS pinning) | **Mocked** |
+| Channel binding (SPKI pin) + prove | **Mocked** |
 
 ### Phase 1 — obtaining evidence (real)
 
@@ -142,7 +143,7 @@ transport-bound phases.
   - **3a (done, `RealLocalVerifier` checks 1–5)** — fixed-offset `DataView` parser for the 1184-byte SNP report; ECDSA-P384/SHA-384 report-signature verify via WebCrypto; VCEK chain via [`pkijs`](https://github.com/PeculiarVentures/PKI.js) whose **trust anchor is always a shipped `amdRootCertificates` cert** (the pinned ARK suffices; the response ASK/ARK are used only as path-building intermediates, never as anchors) + VCEK↔report (HWID/TCB) binding; report_data↔runtime_data binding; canonical nonce freshness; HCLAkPub extraction; report-fields-vs-record (handles both `bare-policy` and `raw-sev-snp` on-chain blobs).
   - **3b (done, checks 6–9)** — big-endian `TPMS_ATTEST`/`TPMT_SIGNATURE` parsers (TPM 2.0 spec Part 2); RSASSA-PKCS1-v1_5 quote-signature verify against the HCLAkPub (WebCrypto); pcr-digest coverage (the returned PCR bank must hash to the quote's `pcrDigest`); PCR 0–4 vs record; PCR15 recompute (`computeExpectedPcr15` with the canonical `webserver_tls` bound value). All confirmed end-to-end against live evidence.
   - Follow-up: AMD KDS CRL / revocation checking (deferred).
-- **Phase 4** — HTTPS POST to the Warden with the shipped pinned certificate.
+- **Phase 4** — ✅ done (`RealWardenClient`, issue #4): reconstructs the `tee_attestation` from the parsed evidence and POSTs `/dapps/verify_attestation`, mapping 202/verified→verdict and non-2xx→not-verified. Pinning the Warden TLS cert is the caller's transport concern (injectable `fetchImpl`), shared with phase 5.
 - **Phase 5** — SPKI-pin the API connection: the servers present publicly-valid certs (so the TLS handshake succeeds in a plain browser fetch), and binding is confirming the peer cert's SPKI SHA-256 equals the attested pin from `webserver_tls`. Reading the peer cert's public key from a renderer is the open integration question (Electron main process, or a platform TLS hook) — to settle with the Lace team (issue #5).
 
 Trust anchors (AMD ARK/ASK roots, attestation contract address + indexer, pinned Warden TLS cert) are **shipped in Lace** via `VerifierConfig`, never fetched from the VM at runtime.
@@ -153,6 +154,17 @@ Trust anchors (AMD ARK/ASK roots, attestation contract address + indexer, pinned
 npm install
 npm test          # vitest — the tests double as integration examples
 npm run build     # tsc → dist/
+npm run demo      # build the self-contained Lace simulator → demo/index.html
 ```
 
 Layout: `src/types.ts` (domain types), `src/phases/*` (one interface per phase, with implementation notes), `src/verifier.ts` (orchestrator + session), `src/pcr15.ts` (real PCR15 math), `src/mocks/*` (mock implementations + fixtures).
+
+## Demo — Lace UI simulator
+
+`npm run demo` bundles the browser-safe **mocked** pipeline into a single self-contained
+`demo/index.html` (all JS inlined; no server, no network — open it directly). It mirrors how the
+flow would look from the Lace wallet: a config pane and a **Prove** button on the left, and the six
+phases executing on the right with per-phase timing, the nine local checks expanded under
+`verify-locally`, and toggles to inject failures (revoked registration, a failing check, Warden
+rejection, channel-binding failure). It only reaches the mock path, so none of the Node/WASM
+dependencies (pkijs, compact-runtime, undici) are pulled in.
