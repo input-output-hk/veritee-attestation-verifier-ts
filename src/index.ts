@@ -63,6 +63,17 @@ export {
 } from './phases/verify/binding.js';
 export { verifySnpSignatureChain } from './phases/verify/snpChain.js';
 export { verifyReportFieldsVsRecord } from './phases/verify/reportFields.js';
+export {
+  parseTpmsAttest,
+  parseTpmtSignature,
+  parsePcrDigests,
+  importAkPublicKey,
+  verifyTpmQuoteSignature,
+  verifyPcrBank,
+  bitmapToIndices,
+  type TpmsAttest,
+  type TpmtSignature,
+} from './phases/verify/tpmQuote.js';
 export type { WardenClient } from './phases/warden.js';
 export type { ChannelBinder } from './phases/channel.js';
 export {

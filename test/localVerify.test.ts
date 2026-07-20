@@ -3,10 +3,15 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   RealLocalVerifier,
+  bytesToHex,
   extractHclAkPub,
+  parsePcrDigests,
   parseSnpReport,
+  parseTpmsAttest,
+  parseTpmtSignature,
   verifyNonceFreshness,
   verifyReportDataBinding,
+  verifyTpmQuoteSignature,
   type AttestationEvidence,
   type ExpectedValues,
   type MeasurementRecord,
@@ -42,6 +47,9 @@ const vcekBundle = tee.attestation.evidence.vcek;
 // The genuine AMD ASK/ARK from the response bundle stand in for the certs Lace ships.
 const amdRoots = pemBlocks(vcekBundle).slice(1); // [ASK, ARK]
 
+// Real PCR digests from the live quote, index-ordered (PCR0..15).
+const livePcrs = parsePcrDigests(b64(tee.pcr)).map((d) => bytesToHex(d));
+
 function buildEvidence(overrides: Partial<{ report: Uint8Array; runtime: Uint8Array; nonce: string }> = {}): AttestationEvidence {
   return {
     nonce: overrides.nonce ?? NONCE,
@@ -52,10 +60,25 @@ function buildEvidence(overrides: Partial<{ report: Uint8Array; runtime: Uint8Ar
     },
     tpmQuote: { message: b64(tee.msg), signature: b64(tee.sig), pcr: b64(tee.pcr) },
     attestationJson: {
-      webserverTls: attestationJson.webserver_tls as never,
+      webserverTls: typedWebserverTls(),
       applicationDiskRoothash: attestationJson.application_disk_roothash,
     },
   };
+}
+
+// Mirror RawSnpEvidenceProvider's snake_case → typed webserver_tls mapping.
+function typedWebserverTls() {
+  const raw = attestationJson.webserver_tls as {
+    mode: string;
+    connect_host: string;
+    connect_port: number;
+    endpoints: Record<string, { host: string; spki_sha256: string }>;
+  };
+  const endpoints: Record<string, { host: string; spkiSha256: string }> = {};
+  for (const [role, ep] of Object.entries(raw.endpoints)) {
+    endpoints[role] = { host: ep.host, spkiSha256: ep.spki_sha256 };
+  }
+  return { mode: raw.mode, connectHost: raw.connect_host, connectPort: raw.connect_port, endpoints };
 }
 
 // A registration whose embedded report is exactly this runtime report (so the
@@ -74,7 +97,11 @@ function buildExpected(): ExpectedValues {
       snpfwSvn: null,
       raw: { attestation: { evidence: { report: tee.attestation.evidence.report } } },
     },
-    pcrs: {},
+    // PCR 0-4,12,13 from the live quote, as a matching registration would hold.
+    pcrs: {
+      0: livePcrs[0]!, 1: livePcrs[1]!, 2: livePcrs[2]!, 3: livePcrs[3]!,
+      4: livePcrs[4]!, 12: livePcrs[12]!, 13: livePcrs[13]!,
+    },
     applicationDiskRoothash: attestationJson.application_disk_roothash,
     policyHash: '',
     pcrsHash: '',
@@ -125,32 +152,54 @@ describe('binding checks (live evidence)', () => {
   });
 });
 
-describe('RealLocalVerifier — checks 1-5 against live evidence', () => {
+describe('TPM quote parsing (live quote)', () => {
+  it('parses TPMS_ATTEST pcrDigest and TPMT_SIGNATURE', () => {
+    const attest = parseTpmsAttest(b64(tee.msg));
+    expect(attest.pcrDigest).toHaveLength(32);
+    expect(attest.extraData).toHaveLength(0); // not nonce-bound
+    const sig = parseTpmtSignature(b64(tee.sig));
+    expect(sig.signature).toHaveLength(256); // RSA-2048
+  });
+
+  it('parses 16 PCR digests from the pcr blob', () => {
+    expect(livePcrs).toHaveLength(16);
+    expect(livePcrs[15]).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('verifies the quote signature against HCLAkPub', async () => {
+    const ak = extractHclAkPub(runtimeData);
+    const r = await verifyTpmQuoteSignature(b64(tee.msg), b64(tee.sig), ak);
+    expect(r.ok, r.detail).toBe(true);
+  });
+});
+
+describe('RealLocalVerifier — all 9 checks against live evidence', () => {
   let checks: Awaited<ReturnType<RealLocalVerifier['verify']>>['checks'];
+  let ok: boolean;
   beforeAll(async () => {
     const result = await new RealLocalVerifier().verify(buildEvidence(), buildExpected(), amdRoots);
     checks = result.checks;
+    ok = result.ok;
   });
 
   const check = (id: string) => checks.find((c) => c.id === id)!;
 
-  it('checks 1-5 pass and are real (mocked:false)', () => {
+  it('all nine checks pass and are real (mocked:false)', () => {
     for (const id of [
       'snp-signature-chain',
       'report-data-binding',
       'nonce-freshness',
       'ak-extraction',
       'report-fields-vs-record',
+      'tpm-quote-signature',
+      'tpm-quote-pcr-digest',
+      'pcrs-0-4-vs-record',
+      'pcr15-recompute',
     ]) {
       expect(check(id).mocked, `${id} should be real`).toBe(false);
       expect(check(id).status, `${id}: ${check(id).detail}`).toBe('passed');
     }
-  });
-
-  it('checks 6-9 remain mocked (deferred to phase 3b)', () => {
-    for (const id of ['tpm-quote-signature', 'tpm-quote-pcr-digest', 'pcrs-0-4-vs-record', 'pcr15-recompute']) {
-      expect(check(id).mocked).toBe(true);
-    }
+    expect(ok).toBe(true);
   });
 });
 
@@ -203,5 +252,31 @@ describe('RealLocalVerifier — negative vectors', () => {
     };
     const { checks } = await run(buildEvidence(), exp);
     expect(check(checks, 'report-fields-vs-record').status).toBe('failed');
+  });
+
+  it('a tampered quote message fails the quote signature and pcr-digest', async () => {
+    const badMsg = b64(tee.msg);
+    badMsg[badMsg.length - 1] ^= 0xff; // corrupt the pcrDigest
+    const ev = buildEvidence();
+    ev.tpmQuote.message = badMsg;
+    const { checks } = await run(ev);
+    expect(check(checks, 'tpm-quote-signature').status).toBe('failed');
+    expect(check(checks, 'tpm-quote-pcr-digest').status).toBe('failed');
+  });
+
+  it('a mismatched on-chain PCR fails pcrs-0-4', async () => {
+    const exp = buildExpected();
+    exp.record.pcrs = { ...exp.record.pcrs, 4: 'ab'.repeat(32) };
+    const { checks } = await run(buildEvidence(), exp);
+    expect(check(checks, 'pcrs-0-4-vs-record').status).toBe('failed');
+  });
+
+  it('a wrong app-disk roothash fails PCR15 recompute', async () => {
+    const ev = buildEvidence();
+    ev.attestationJson = { ...ev.attestationJson, applicationDiskRoothash: 'cd'.repeat(32) };
+    const exp = buildExpected();
+    exp.record.applicationDiskRoothash = 'cd'.repeat(32); // pass the cross-check…
+    const { checks } = await run(ev, exp); // …but PCR15 no longer matches
+    expect(check(checks, 'pcr15-recompute').status).toBe('failed');
   });
 });
