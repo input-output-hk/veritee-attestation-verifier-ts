@@ -59,6 +59,55 @@ describe('NodeTlsChannelBinder', () => {
     await channel.close();
   });
 
+  it('rejects (does not hang) when the server accepts but never responds', async () => {
+    // Server that keeps the request open forever — prove() must time out.
+    const server = https.createServer(
+      { cert: readFixture('a.crt'), key: readFixture('a.key') },
+      () => {
+        /* never write a response */
+      },
+    );
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    servers.push(server);
+    const port = (server.address() as AddressInfo).port;
+
+    const channel = await new NodeTlsChannelBinder({ connectTimeoutMs: 300 }).bind(
+      `https://127.0.0.1:${port}`,
+      SPKI_A,
+    );
+    await expect(channel.prove({ body: new Uint8Array(1) })).rejects.toBeInstanceOf(
+      ChannelBindingError,
+    );
+    await channel.close();
+  });
+
+  it('rejects (does not crash) when the connection drops mid-response', async () => {
+    // Server writes headers, then destroys the socket before finishing the body.
+    const server = https.createServer(
+      { cert: readFixture('a.crt'), key: readFixture('a.key') },
+      (req, res) => {
+        req.on('data', () => {});
+        req.on('end', () => {
+          res.writeHead(200, { 'content-length': '100' });
+          res.write('partial');
+          res.socket?.destroy();
+        });
+      },
+    );
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    servers.push(server);
+    const port = (server.address() as AddressInfo).port;
+
+    const channel = await new NodeTlsChannelBinder({ connectTimeoutMs: 4000 }).bind(
+      `https://127.0.0.1:${port}`,
+      SPKI_A,
+    );
+    await expect(channel.prove({ body: new Uint8Array(1) })).rejects.toBeInstanceOf(
+      ChannelBindingError,
+    );
+    await channel.close();
+  });
+
   it('rejects a certificate whose SPKI does not match the pin (MITM defense)', async () => {
     const { port } = track(await startServer('a'));
     // Publicly reachable, hands back cert A, but we expect pin B → reject.

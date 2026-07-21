@@ -35,6 +35,8 @@ interface CryptoModule { createHash(algorithm: 'sha256'): Hash }
 interface HttpsAgent { destroy(): void }
 interface HttpsRequest {
   on(event: 'error', cb: (err: Error) => void): void;
+  setTimeout(ms: number, cb: () => void): void;
+  destroy(err?: Error): void;
   write(chunk: Uint8Array): void;
   end(): void;
 }
@@ -253,14 +255,27 @@ class NodeBoundChannel implements BoundChannel {
     const url = `${this.#apiUrl}/prove`;
     const headers = { 'content-type': 'application/octet-stream', ...(request.headers ?? {}) };
     return new Promise<ProveResponse>((resolve, reject) => {
+      let settled = false;
+      const fail = (e: Error) => {
+        if (settled) return;
+        settled = true;
+        req.destroy();
+        reject(e instanceof ChannelBindingError ? e : new ChannelBindingError(`/prove failed: ${e.message}`));
+      };
+      const ok = (r: ProveResponse) => {
+        if (settled) return;
+        settled = true;
+        resolve(r);
+      };
       const req = this.#mods.https.request(
         url,
         { method: 'POST', agent: this.#agent, headers },
         (res: HttpsResponse) => {
           const chunks: Uint8Array[] = [];
           res.on('data', (c) => chunks.push(c as Uint8Array));
+          res.on('error', (e) => fail(e as Error));
           res.on('end', () => {
-            resolve({
+            ok({
               status: res.statusCode ?? 0,
               body: concat(chunks),
               headers: flattenHeaders(res.headers),
@@ -268,7 +283,11 @@ class NodeBoundChannel implements BoundChannel {
           });
         },
       );
-      req.on('error', (e) => reject(e instanceof ChannelBindingError ? e : new ChannelBindingError(`/prove failed: ${e.message}`)));
+      // Bound the whole exchange: a peer that accepts the connection but never
+      // (fully) responds must not hang prove() forever. Covers reused keep-alive
+      // sockets too, where the handshake timer in createConnection never runs.
+      req.setTimeout(this.#timeoutMs, () => fail(new ChannelBindingError(`/prove to ${this.#host}:${this.#port} timed out`)));
+      req.on('error', (e) => fail(e as Error));
       req.write(request.body);
       req.end();
     });
