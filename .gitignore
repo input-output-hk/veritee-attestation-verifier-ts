@@ -4,3 +4,5 @@ dist/
 
 # Built demo extension output (run: npm run extension)
 extension/dist/
+
+.DS_Store
