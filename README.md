@@ -168,3 +168,23 @@ phases executing on the right with per-phase timing, the nine local checks expan
 `verify-locally`, and toggles to inject failures (revoked registration, a failing check, Warden
 rejection, channel-binding failure). It only reaches the mock path, so none of the Node/WASM
 dependencies (pkijs, compact-runtime, undici) are pulled in.
+
+## Live demo — browser extension (phases 1–4)
+
+`npm run extension` builds a Chrome MV3 extension into `extension/dist/` that runs phases 1–4
+**live against the preprod deployment**, using the real providers — the runtime Lace itself uses:
+
+- **Phase 1** — `RawSnpEvidenceProvider` fetches `/tee_attestation` + `attestation.json` from
+  `attestation.proofserver.wastedp.io`. This works because an extension's `host_permissions` remove
+  the CORS wall a plain web page hits (the proof server sends no CORS header).
+- **Phase 2** — `RealLedgerClient` queries the preprod indexer and decodes the contract state with
+  the real `compact-runtime` **WASM** (bundled via Vite + `vite-plugin-wasm`).
+- **Phase 3** — `RealLocalVerifier` runs all nine AMD-rooted checks with WebCrypto + pkijs, against
+  the shipped Milan ARK/ASK anchors and the resolved on-chain registration.
+- **Phase 4** — `RealWardenClient` POSTs `/dapps/verify_attestation` to the Warden (defense-in-depth).
+  This **writes an on-chain verification record on success**, so it hits the ledger each run.
+
+Config is prefilled with the real values (application id `a80f497e…`, contract `027929cc…`, preprod
+indexer, Warden). Load it via `chrome://extensions` → enable Developer mode → **Load unpacked** →
+`extension/dist`, then click the toolbar icon. Phases 5–6 (channel binding, prove) are out of scope
+for this demo. `extension/dist` is a build artifact (gitignored); the source lives in `extension/`.
