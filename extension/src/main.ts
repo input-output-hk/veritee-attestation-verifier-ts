@@ -13,6 +13,7 @@ import {
   RawSnpEvidenceProvider,
   RealLedgerClient,
   RealLocalVerifier,
+  RealWardenClient,
   generateNonce,
 } from '../../dist/index.js';
 import type { CheckResult } from '../../dist/index.js';
@@ -24,6 +25,7 @@ const CONFIG = {
   applicationId: 'a80f497e4de791c30ca7c357937e218cc00f48fff1fd44d2b70cff6f9eb18888',
   attestationContractAddress: '027929cc0cd67382e600e484bf37cde5e4dfcd00b92c07c01454007cf2644e81',
   indexerUrl: 'https://indexer.preprod.midnight.network/api/v3/graphql',
+  wardenUrl: 'https://warden.wastedp.io',
 };
 
 const CONFIG_FIELDS: { key: keyof typeof CONFIG; label: string }[] = [
@@ -31,13 +33,15 @@ const CONFIG_FIELDS: { key: keyof typeof CONFIG; label: string }[] = [
   { key: 'applicationId', label: 'Proof Server Application ID (SHA-256 of app key)' },
   { key: 'attestationContractAddress', label: 'Temenos smart contract address' },
   { key: 'indexerUrl', label: 'Midnight Indexer (GraphQL)' },
+  { key: 'wardenUrl', label: 'Temenos Warden' },
 ];
 
-type PhaseId = 'obtain-evidence' | 'fetch-expected-values' | 'verify-locally';
+type PhaseId = 'obtain-evidence' | 'fetch-expected-values' | 'verify-locally' | 'warden-verify';
 const PHASES: { id: PhaseId; label: string; sub: string }[] = [
   { id: 'obtain-evidence', label: '1 · Obtain attestation evidence', sub: 'GET /tee_attestation + attestation.json (live, cross-origin)' },
   { id: 'fetch-expected-values', label: '2 · Fetch expected values', sub: 'resolve on-chain registration (indexer + compact-runtime WASM)' },
   { id: 'verify-locally', label: '3 · Verify locally (AMD-rooted)', sub: 'nine checks — WebCrypto (ECDSA/RSA) + pkijs' },
+  { id: 'warden-verify', label: '4 · Warden verify', sub: 'POST /dapps/verify_attestation — defense-in-depth (writes an on-chain record)' },
 ];
 
 const CHECK_LABELS: Record<string, string> = {
@@ -198,28 +202,54 @@ async function runLive(
     }
   }
 
+  let localOk = false;
   {
     const t0 = start('verify-locally');
     try {
       const result = await new RealLocalVerifier().verify(evidence, expected, MILAN_AMD_ROOTS);
       const passed = result.checks.filter((c) => c.status === 'passed').length;
+      localOk = result.ok;
       const state: StepState = { status: result.ok ? 'done' : 'failed', ms: now() - t0, detail: `${passed}/${result.checks.length} checks passed`, checks: result.checks };
       states.set('verify-locally', state);
       render();
-      endSummary(summary, result.ok, 'verify-locally', result.ok ? '' : 'one or more local checks failed');
     } catch (e) {
       fail('verify-locally', t0, (e as Error).message);
-      endSummary(summary, false, 'verify-locally', (e as Error).message);
+      return void endSummary(summary, false, 'verify-locally', (e as Error).message);
     }
   }
+
+  // Phase 4 — Warden defense-in-depth. Independent of phase 3; writes an
+  // on-chain verification record on success.
+  let wardenOk = false;
+  {
+    const t0 = start('warden-verify');
+    try {
+      const verdict = await new RealWardenClient({ wardenUrl: config.wardenUrl }).verifyAttestation(
+        expected.record.registrationId,
+        evidence,
+      );
+      wardenOk = verdict.verified;
+      const detail = verdict.verified
+        ? `verified · on-chain record ${verdict.onChainRecordId ?? '(recorded)'}`
+        : `rejected: ${verdict.detail ?? 'not verified'}`;
+      states.set('warden-verify', { status: verdict.verified ? 'done' : 'failed', ms: now() - t0, detail });
+      render();
+    } catch (e) {
+      fail('warden-verify', t0, (e as Error).message);
+    }
+  }
+
+  endSummary(summary, localOk && wardenOk, localOk ? 'warden-verify' : 'verify-locally', '');
 }
 
 function endSummary(summary: HTMLElement, ok: boolean, phase: string, err: string): void {
   if (ok) {
-    summary.textContent = '✓ Phases 1–3 verified live — attestation is AMD-rooted and matches the on-chain registration';
+    summary.textContent = '✓ Phases 1–4 verified live — AMD-rooted, matches the on-chain registration, and confirmed by the Warden';
     summary.className = 'summary ok';
   } else {
-    summary.textContent = `✗ Failed at "${phase}": ${err}`;
+    const step = document.querySelector(`.step.failed`);
+    const reason = err || (step ? '' : 'a phase failed');
+    summary.textContent = `✗ Verification did not fully pass${phase ? ` (see "${phase}")` : ''}${reason ? `: ${reason}` : ''}`;
     summary.className = 'summary fail';
   }
 }
