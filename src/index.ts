@@ -81,6 +81,10 @@ export {
 } from './phases/warden/realWardenClient.js';
 export type { ChannelBinder } from './phases/channel.js';
 export {
+  NodeTlsChannelBinder,
+  type NodeTlsChannelBinderOptions,
+} from './phases/channel/nodeTlsChannelBinder.js';
+export {
   computeExpectedPcr15,
   extendPcr,
   sha256,
