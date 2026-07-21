@@ -6,8 +6,12 @@
  * cross-origin (no CORS wall), the ledger decode runs the real `compact-runtime`
  * WASM, and the AMD/TPM verification runs WebCrypto + pkijs. No mocks.
  *
- * Only phases 1–3 (the checks that run client-side in Lace). Phase 4 (Warden)
- * and 5–6 (channel binding / prove) are out of scope here.
+ * Phases 1–4 run live. Phases 5–6 (channel binding / prove) can't run in a
+ * browser/extension — pinning the server's cert SPKI needs the peer
+ * certificate, which `fetch` doesn't expose — so in Lace they run in the main
+ * process (Node). Here they are shown MOCKED: the pinned SPKI displayed is the
+ * real attested value from `webserver_tls`; only the TLS transport is
+ * simulated (via MockChannelBinder).
  */
 import {
   RawSnpEvidenceProvider,
@@ -16,7 +20,8 @@ import {
   RealWardenClient,
   generateNonce,
 } from '../../dist/index.js';
-import type { CheckResult } from '../../dist/index.js';
+import type { BoundChannel, CheckResult, WebserverTls } from '../../dist/index.js';
+import { MockChannelBinder } from '../../dist/mocks/index.js';
 import { MILAN_AMD_ROOTS } from './amd-anchors.js';
 
 // Real preprod deployment values (would be shipped in Lace via VerifierConfig).
@@ -36,12 +41,20 @@ const CONFIG_FIELDS: { key: keyof typeof CONFIG; label: string }[] = [
   { key: 'wardenUrl', label: 'Temenos Warden' },
 ];
 
-type PhaseId = 'obtain-evidence' | 'fetch-expected-values' | 'verify-locally' | 'warden-verify';
+type PhaseId =
+  | 'obtain-evidence'
+  | 'fetch-expected-values'
+  | 'verify-locally'
+  | 'warden-verify'
+  | 'bind-channel'
+  | 'prove';
 const PHASES: { id: PhaseId; label: string; sub: string }[] = [
   { id: 'obtain-evidence', label: '1 · Obtain attestation evidence', sub: 'GET /tee_attestation + attestation.json (live, cross-origin)' },
   { id: 'fetch-expected-values', label: '2 · Fetch expected values', sub: 'resolve on-chain registration (indexer + compact-runtime WASM)' },
   { id: 'verify-locally', label: '3 · Verify locally (AMD-rooted)', sub: 'nine checks — WebCrypto (ECDSA/RSA) + pkijs' },
   { id: 'warden-verify', label: '4 · Warden verify', sub: 'POST /dapps/verify_attestation — defense-in-depth (writes an on-chain record)' },
+  { id: 'bind-channel', label: '5 · Bind TLS channel (mocked)', sub: 'pin the API cert SPKI from webserver_tls — runs in Lace’s main process (Node); mocked here' },
+  { id: 'prove', label: '6 · Prove (mocked)', sub: 'POST /prove over the pinned channel — runs in Lace’s main process (Node); mocked here' },
 ];
 
 const CHECK_LABELS: Record<string, string> = {
@@ -60,6 +73,18 @@ type Status = 'pending' | 'running' | 'done' | 'failed';
 interface StepState { status: Status; ms?: number; detail?: string; checks?: CheckResult[] }
 
 const now = () => performance.now();
+
+/**
+ * Picks the endpoint we'd bind the /prove channel to: the one explicitly named
+ * "api", else the first whose host differs from the attestation host, else the
+ * first. Returns its real attested host + SPKI pin (from webserver_tls).
+ */
+function resolveApiPin(tls: WebserverTls, attestationHost: string): { apiHost: string; pin: string } {
+  const entries = Object.values(tls.endpoints);
+  const chosen = tls.endpoints['api'] ?? entries.find((e) => e.host !== attestationHost) ?? entries[0];
+  if (!chosen) throw new Error('attestation webserver_tls carries no endpoints');
+  return { apiHost: chosen.host, pin: chosen.spkiSha256 };
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -239,12 +264,39 @@ async function runLive(
     }
   }
 
+  // Phases 5–6 — MOCKED. Channel binding pins the API certificate's SPKI, which
+  // needs the peer cert (unavailable to browser fetch); in Lace this runs in the
+  // main process. We only reach it once local verification has passed. The pin
+  // shown is the real attested value; MockChannelBinder simulates the transport.
+  let channel: BoundChannel | undefined;
+  if (localOk) {
+    const t0 = start('bind-channel');
+    try {
+      const { apiHost, pin } = resolveApiPin(evidence.attestationJson.webserverTls, config.attestationHost);
+      channel = await new MockChannelBinder({ latencyMs: 30 }).bind(`https://${apiHost}`, pin);
+      finish('bind-channel', t0, `pinned SPKI ${pin.slice(0, 16)}… → ${apiHost} (mock transport)`);
+    } catch (e) {
+      fail('bind-channel', t0, (e as Error).message);
+    }
+  }
+
+  if (channel) {
+    const t0 = start('prove');
+    try {
+      const res = await channel.prove({ body: new TextEncoder().encode(JSON.stringify({ nonce, demo: true })) });
+      finish('prove', t0, `HTTP ${res.status} · ${new TextDecoder().decode(res.body).slice(0, 48)} (mock)`);
+      await channel.close();
+    } catch (e) {
+      fail('prove', t0, (e as Error).message);
+    }
+  }
+
   endSummary(summary, localOk && wardenOk, localOk ? 'warden-verify' : 'verify-locally', '');
 }
 
 function endSummary(summary: HTMLElement, ok: boolean, phase: string, err: string): void {
   if (ok) {
-    summary.textContent = '✓ Phases 1–4 verified live — AMD-rooted, matches the on-chain registration, and confirmed by the Warden';
+    summary.textContent = '✓ Phases 1–4 verified live — AMD-rooted, matches the on-chain registration, and confirmed by the Warden. Phases 5–6 shown mocked (they run in Lace’s main process).';
     summary.className = 'summary ok';
   } else {
     const step = document.querySelector(`.step.failed`);
