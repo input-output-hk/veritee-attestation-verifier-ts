@@ -1,6 +1,12 @@
 import * as pkijs from 'pkijs';
 import { ChannelBindingError } from '../../errors.js';
-import type { BoundChannel, HexString, ProveRequest, ProveResponse } from '../../types.js';
+import type {
+  BoundChannel,
+  ChannelBindingMaterial,
+  HexString,
+  ProveRequest,
+  ProveResponse,
+} from '../../types.js';
 import type { ChannelBinder } from '../channel.js';
 
 /**
@@ -103,7 +109,12 @@ export class NodeTlsChannelBinder implements ChannelBinder {
     this.#timeoutMs = options.connectTimeoutMs ?? 10_000;
   }
 
-  async bind(proofServerApiUrl: string, attestedSpkiSha256: HexString): Promise<BoundChannel> {
+  async bind(proofServerApiUrl: string, material: ChannelBindingMaterial): Promise<BoundChannel> {
+    if (material.kind !== 'spki-pin') {
+      throw new ChannelBindingError(
+        `NodeTlsChannelBinder binds SPKI pins; got material kind '${material.kind}' (use AkxChannelBinder)`,
+      );
+    }
     let host: string;
     let port: number;
     try {
@@ -113,7 +124,7 @@ export class NodeTlsChannelBinder implements ChannelBinder {
     } catch {
       throw new ChannelBindingError(`invalid proofServerApiUrl: ${proofServerApiUrl}`);
     }
-    const pin = attestedSpkiSha256.toLowerCase();
+    const pin = material.spkiSha256.toLowerCase();
     const mods = await loadNodeModules();
 
     // Verify the pin up front, failing before we hand back a channel.
@@ -214,6 +225,7 @@ function makePinnedAgent(
 }
 
 class NodeBoundChannel implements BoundChannel {
+  readonly binding: ChannelBindingMaterial;
   readonly pinnedSpkiSha256: HexString;
   readonly #mods: { tls: TlsModule; https: HttpsModule; crypto: CryptoModule };
   readonly #apiUrl: string;
@@ -236,6 +248,7 @@ class NodeBoundChannel implements BoundChannel {
     this.#host = host;
     this.#port = port;
     this.#timeoutMs = timeoutMs;
+    this.binding = { kind: 'spki-pin', spkiSha256: pin };
     this.pinnedSpkiSha256 = pin;
     this.#agent = makePinnedAgent(mods, host, port, pin, timeoutMs);
   }

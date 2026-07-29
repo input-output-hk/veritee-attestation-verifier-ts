@@ -9,6 +9,8 @@ import { ChannelBindingError, NodeTlsChannelBinder } from '../src/index.js';
 const SPKI_A = '2ea146db58318503c8a06e2d5b07838e18b43e345aedd8d25696def357798f5e';
 const SPKI_B = '14946d88ad225ef305fed0d44d865320cc77e914022e7bc312a2b99ad5e5b226';
 
+const pin = (spkiSha256: string) => ({ kind: 'spki-pin', spkiSha256 }) as const;
+
 const readFixture = (name: string) =>
   readFileSync(fileURLToPath(new URL(`./fixtures/tls/${name}`, import.meta.url)));
 
@@ -43,7 +45,7 @@ const binder = () => new NodeTlsChannelBinder({ connectTimeoutMs: 4000 });
 describe('NodeTlsChannelBinder', () => {
   it('binds when the presented SPKI matches the attested pin', async () => {
     const { port } = track(await startServer('a'));
-    const channel = await binder().bind(`https://127.0.0.1:${port}`, SPKI_A);
+    const channel = await binder().bind(`https://127.0.0.1:${port}`, pin(SPKI_A));
     expect(channel.pinnedSpkiSha256).toBe(SPKI_A);
     expect(await channel.isUsable()).toBe(true);
     await channel.close();
@@ -51,7 +53,7 @@ describe('NodeTlsChannelBinder', () => {
 
   it('proves over the pinned connection', async () => {
     const { port } = track(await startServer('a'));
-    const channel = await binder().bind(`https://127.0.0.1:${port}`, SPKI_A);
+    const channel = await binder().bind(`https://127.0.0.1:${port}`, pin(SPKI_A));
     const res = await channel.prove({ body: new TextEncoder().encode('hello-proof') });
     expect(res.status).toBe(200);
     expect(new TextDecoder().decode(res.body)).toBe('PROVE-OK');
@@ -73,7 +75,7 @@ describe('NodeTlsChannelBinder', () => {
 
     const channel = await new NodeTlsChannelBinder({ connectTimeoutMs: 300 }).bind(
       `https://127.0.0.1:${port}`,
-      SPKI_A,
+      pin(SPKI_A),
     );
     await expect(channel.prove({ body: new Uint8Array(1) })).rejects.toBeInstanceOf(
       ChannelBindingError,
@@ -100,7 +102,7 @@ describe('NodeTlsChannelBinder', () => {
 
     const channel = await new NodeTlsChannelBinder({ connectTimeoutMs: 4000 }).bind(
       `https://127.0.0.1:${port}`,
-      SPKI_A,
+      pin(SPKI_A),
     );
     await expect(channel.prove({ body: new Uint8Array(1) })).rejects.toBeInstanceOf(
       ChannelBindingError,
@@ -111,14 +113,14 @@ describe('NodeTlsChannelBinder', () => {
   it('rejects a certificate whose SPKI does not match the pin (MITM defense)', async () => {
     const { port } = track(await startServer('a'));
     // Publicly reachable, hands back cert A, but we expect pin B → reject.
-    await expect(binder().bind(`https://127.0.0.1:${port}`, SPKI_B)).rejects.toBeInstanceOf(
+    await expect(binder().bind(`https://127.0.0.1:${port}`, pin(SPKI_B))).rejects.toBeInstanceOf(
       ChannelBindingError,
     );
   });
 
   it('isUsable() flips to false after the cert rotates', async () => {
     const first = track(await startServer('a'));
-    const channel = await binder().bind(`https://127.0.0.1:${first.port}`, SPKI_A);
+    const channel = await binder().bind(`https://127.0.0.1:${first.port}`, pin(SPKI_A));
     expect(await channel.isUsable()).toBe(true);
 
     // Simulate a reboot: same port now serves a different cert (SPKI B).
@@ -129,12 +131,12 @@ describe('NodeTlsChannelBinder', () => {
   });
 
   it('rejects an invalid proofServerApiUrl', async () => {
-    await expect(binder().bind('not a url', SPKI_A)).rejects.toBeInstanceOf(ChannelBindingError);
+    await expect(binder().bind('not a url', pin(SPKI_A))).rejects.toBeInstanceOf(ChannelBindingError);
   });
 
   it('a closed channel is unusable and refuses to prove', async () => {
     const { port } = track(await startServer('a'));
-    const channel = await binder().bind(`https://127.0.0.1:${port}`, SPKI_A);
+    const channel = await binder().bind(`https://127.0.0.1:${port}`, pin(SPKI_A));
     await channel.close();
     expect(await channel.isUsable()).toBe(false);
     await expect(channel.prove({ body: new Uint8Array(0) })).rejects.toBeInstanceOf(ChannelBindingError);

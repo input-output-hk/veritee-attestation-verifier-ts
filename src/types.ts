@@ -93,7 +93,12 @@ export interface WebserverTlsEndpoint {
 
 /** Everything gathered in phase 1 for a single verification session. */
 export interface AttestationEvidence {
-  /** The fresh client-generated nonce this evidence was requested with. */
+  /**
+   * The fresh client-generated nonce this evidence was requested with. In the
+   * AKX flow ({@link AttestationEvidence.enclaveKey} present) the attestation
+   * is epoch-cached and does not bind this nonce — freshness moves to the
+   * per-session `nonce_c` in the signed handshake transcript (phase 5).
+   */
   nonce: HexString;
   snpResponse: RawSnpAttestationResponse;
   attestationJson: AttestationJson;
@@ -102,6 +107,27 @@ export interface AttestationEvidence {
    * attestation server response (the `msg`/`sig`/`pcr` fields).
    */
   tpmQuote: TpmQuote;
+  /**
+   * AKX epoch key served alongside the attestation (`GET /enclave-key`,
+   * temenos-vm PR #16). Present iff the evidence came from the attested-channel
+   * flow; switches phase 3's freshness check from `nonce-freshness` to
+   * `epoch-key-binding` and phase 5 from SPKI pinning to the AKX handshake.
+   */
+  enclaveKey?: EnclaveKeyEvidence;
+}
+
+/** The epoch-tier key material from `GET /enclave-key` (AKX flow). */
+export interface EnclaveKeyEvidence {
+  /** Epoch counter the key belongs to (incremented per boot / rotation). */
+  epoch: number;
+  /** 32-byte Ed25519 epoch public key (`pk_e`). */
+  epochPublic: Uint8Array;
+  /**
+   * The attestation bundle exactly as served (parsed `ResponseStruct` JSON).
+   * Forwarded verbatim to the Warden in phase 4 so its `attestation_hash`
+   * commitment covers the very bytes the enclave produced.
+   */
+  rawAttestation: Record<string, unknown>;
 }
 
 export interface TpmQuote {
@@ -244,6 +270,13 @@ export type LocalCheckId =
   | 'report-data-binding'
   /** 3.2(b) user-data in runtime_data == SHA-256 of canonical nonce encoding. */
   | 'nonce-freshness'
+  /**
+   * 3.2(b') AKX flow only — user-data binds the epoch key instead of a client
+   * nonce: SHA-256 of the canonical encoding of the fixed AKX nonce and
+   * base64(report_data_for(epoch, pk_e)). Replaces `nonce-freshness`; per-run
+   * freshness is provided by the signed `nonce_c` in the phase-5 handshake.
+   */
+  | 'epoch-key-binding'
   /** 3.2(c) AK public key extracted exclusively from runtime_data["keys"] (kid HCLAkPub). */
   | 'ak-extraction'
   /** 3.3 launch measurement, imageId, SVNs, debug bits vs the on-chain record. */
@@ -268,6 +301,11 @@ export const LOCAL_CHECK_IDS: readonly LocalCheckId[] = [
   'pcrs-0-4-vs-record',
   'pcr15-recompute',
 ];
+
+/** The nine checks of the AKX flow: `nonce-freshness` → `epoch-key-binding`. */
+export const AKX_LOCAL_CHECK_IDS: readonly LocalCheckId[] = LOCAL_CHECK_IDS.map((id) =>
+  id === 'nonce-freshness' ? 'epoch-key-binding' : id,
+);
 
 export type CheckStatus = 'passed' | 'failed';
 
@@ -303,20 +341,45 @@ export interface WardenVerdict {
 // ---------------------------------------------------------------------------
 
 /**
- * A TLS connection to the proof-server API hostname whose presented
- * certificate's SPKI matches the attested pin (verified inside PCR15). The
- * pin is fixed for the lifetime of this channel.
+ * The attested material a phase-5 channel is bound to. Two implementations
+ * exist side by side while the deployment migrates:
+ *  - `spki-pin`       — TLS SPKI pinning against the PCR15-attested pin from
+ *                       attestation.json (`NodeTlsChannelBinder`).
+ *  - `akx-epoch-key`  — the application-layer attested key exchange from
+ *                       temenos-vm PR #16: the epoch Ed25519 key, already
+ *                       bound by the verified attestation (`epoch-key-binding`
+ *                       check), authenticates the session handshake
+ *                       (`AkxChannelBinder`).
+ */
+export type ChannelBindingMaterial =
+  | { kind: 'spki-pin'; spkiSha256: HexString }
+  | { kind: 'akx-epoch-key'; epoch: number; epochPublic: Uint8Array };
+
+/**
+ * A channel to the proof server bound to attested material — either a TLS
+ * connection whose certificate SPKI matches the attested pin, or an AKX
+ * session whose handshake was signed by the attested epoch key. The binding
+ * is fixed for the lifetime of this channel.
  */
 export interface BoundChannel {
-  /** SPKI SHA-256 the channel is pinned to (from attestation.json, PCR15-verified). */
-  pinnedSpkiSha256: HexString;
+  /** The attested material this channel is bound to. */
+  readonly binding: ChannelBindingMaterial;
   /**
-   * Whether the pinned SPKI still matches the connection's certificate.
-   * Returns false after the cert rotates (e.g. VM reboot / renewal) — the
-   * signal to re-run phases 1–5.
+   * SPKI SHA-256 the channel is pinned to. Present only for `spki-pin`
+   * channels (convenience accessor for `binding.spkiSha256`).
+   */
+  readonly pinnedSpkiSha256?: HexString;
+  /**
+   * Whether the channel can still be used — the pinned SPKI still matches the
+   * connection's certificate, or the AKX session is still established. False
+   * (e.g. after a cert rotation / session drop) is the signal to re-run
+   * phases 1–5.
    */
   isUsable(): Promise<boolean>;
-  /** POST /prove over the pinned connection (never /prove-tx). */
+  /**
+   * The prove call: POST /prove over the pinned connection, or an AEAD record
+   * tunneled through POST /proxy (AKX).
+   */
   prove(request: ProveRequest): Promise<ProveResponse>;
   close(): Promise<void>;
 }
@@ -371,6 +434,13 @@ export interface VerifierConfig {
    * resolves the latest non-revoked registration grouped under it on-chain.
    */
   applicationId: HexString;
+  /**
+   * Base URL of the AKX attested-channel endpoints (`/enclave-key`,
+   * `/session`, `/session/complete`, `/proxy`) — the attestation server on
+   * `:8000` (temenos-vm PR #16). Consumed by `AkxEvidenceProvider` /
+   * `AkxChannelBinder`; leave unset for the SPKI-pin flow.
+   */
+  akxServerUrl?: string;
   /** Attestation contract address (input for the LedgerClient). */
   attestationContractAddress: string;
   /** Indexer GraphQL endpoint used to query the attestation contract (LedgerClient). */

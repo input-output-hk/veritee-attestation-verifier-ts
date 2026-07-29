@@ -273,7 +273,10 @@ async function runLive(
     const t0 = start('bind-channel');
     try {
       const { apiHost, pin } = resolveApiPin(evidence.attestationJson.webserverTls, config.attestationHost);
-      channel = await new MockChannelBinder({ latencyMs: 30 }).bind(`https://${apiHost}`, pin);
+      channel = await new MockChannelBinder({ latencyMs: 30 }).bind(`https://${apiHost}`, {
+        kind: 'spki-pin',
+        spkiSha256: pin,
+      });
       finish('bind-channel', t0, `pinned SPKI ${pin.slice(0, 16)}… → ${apiHost} (mock transport)`);
     } catch (e) {
       fail('bind-channel', t0, (e as Error).message);

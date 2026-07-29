@@ -10,7 +10,13 @@ import type {
   PemString,
   WebserverTls,
 } from '../../types.js';
-import { extractHclAkPub, verifyNonceFreshness, verifyReportDataBinding, type HclAkPub } from './binding.js';
+import {
+  extractHclAkPub,
+  verifyEpochKeyBinding,
+  verifyNonceFreshness,
+  verifyReportDataBinding,
+  type HclAkPub,
+} from './binding.js';
 import { verifyReportFieldsVsRecord } from './reportFields.js';
 import { verifySnpSignatureChain } from './snpChain.js';
 import { parseSnpReport, type SnpReport } from './snpReport.js';
@@ -55,10 +61,23 @@ export class RealLocalVerifier implements LocalVerifier {
       real('report-data-binding', await verifyReportDataBinding(report, evidence.snpResponse.runtimeData));
     }
 
-    // 3 — nonce-freshness. This flow is nonce-only: /tee_attestation is called
-    // with a nonce and no payload, and AttestationEvidence carries no payload.
-    // Payload binding would require capturing the payload alongside the nonce.
-    real('nonce-freshness', await verifyNonceFreshness(evidence.snpResponse.runtimeData, evidence.nonce));
+    // 3 — the freshness/binding check depends on the flow. AKX evidence
+    // (epoch-cached attestation from /enclave-key) binds the epoch key; the
+    // per-run freshness is the signed nonce_c in phase 5's handshake. Classic
+    // evidence binds the client nonce directly (nonce-only: /tee_attestation
+    // is called with a nonce and no payload).
+    if (evidence.enclaveKey) {
+      real(
+        'epoch-key-binding',
+        await verifyEpochKeyBinding(
+          evidence.snpResponse.runtimeData,
+          evidence.enclaveKey.epoch,
+          evidence.enclaveKey.epochPublic,
+        ),
+      );
+    } else {
+      real('nonce-freshness', await verifyNonceFreshness(evidence.snpResponse.runtimeData, evidence.nonce));
+    }
 
     // 4 — ak-extraction
     let ak: HclAkPub | null = null;

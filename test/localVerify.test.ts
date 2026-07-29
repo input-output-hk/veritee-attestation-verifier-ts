@@ -2,13 +2,16 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  AKX_EPOCH_ATTESTATION_NONCE,
   RealLocalVerifier,
+  bytesToBase64,
   bytesToHex,
   extractHclAkPub,
   parsePcrDigests,
   parseSnpReport,
   parseTpmsAttest,
   parseTpmtSignature,
+  verifyEpochKeyBinding,
   verifyNonceFreshness,
   verifyReportDataBinding,
   verifyTpmQuoteSignature,
@@ -16,6 +19,7 @@ import {
   type ExpectedValues,
   type MeasurementRecord,
 } from '../src/index.js';
+import { reportDataFor } from '../src/akx/index.js';
 
 const tee = JSON.parse(
   readFileSync(fileURLToPath(new URL('./fixtures/tee_attestation.json', import.meta.url)), 'utf8'),
@@ -287,5 +291,54 @@ describe('RealLocalVerifier — negative vectors', () => {
     exp.record.applicationDiskRoothash = 'not-hex!'; // pass the cross-check, hit computeExpectedPcr15
     const result = await run(ev, exp); // must resolve, not reject
     expect(check(result.checks, 'pcr15-recompute').status).toBe('failed');
+  });
+});
+
+describe('epoch-key binding (AKX flow)', () => {
+  const EPOCH = 42;
+  const EPOCH_PUB = new Uint8Array(32).fill(7);
+
+  /** runtime_data whose user-data commits to the given epoch key, the way the
+   *  server's PlatformAttester does (nonce "temenos-akx-v1-epoch", payload =
+   *  base64(report_data)). */
+  async function epochRuntimeData(epoch: number, epochPub: Uint8Array): Promise<Uint8Array> {
+    const reportData = await reportDataFor(epoch, epochPub);
+    const payload = bytesToBase64(reportData);
+    const canonical = `{"nonce":"${AKX_EPOCH_ATTESTATION_NONCE}","payload":"${payload}"}`;
+    const digest = new Uint8Array(
+      await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical)),
+    );
+    const userData = bytesToHex(digest) + '00'.repeat(32); // zero-padded to 64 bytes
+    return new TextEncoder().encode(JSON.stringify({ keys: [], 'user-data': userData }));
+  }
+
+  it('accepts runtime_data that binds the epoch key', async () => {
+    const runtime = await epochRuntimeData(EPOCH, EPOCH_PUB);
+    const r = await verifyEpochKeyBinding(runtime, EPOCH, EPOCH_PUB);
+    expect(r.ok, r.detail).toBe(true);
+  });
+
+  it('rejects a different epoch or key (binding is exact)', async () => {
+    const runtime = await epochRuntimeData(EPOCH, EPOCH_PUB);
+    expect((await verifyEpochKeyBinding(runtime, EPOCH + 1, EPOCH_PUB)).ok).toBe(false);
+    const otherKey = new Uint8Array(32).fill(8);
+    expect((await verifyEpochKeyBinding(runtime, EPOCH, otherKey)).ok).toBe(false);
+  });
+
+  it('RealLocalVerifier swaps nonce-freshness for epoch-key-binding on AKX evidence', async () => {
+    const ev = buildEvidence();
+    ev.enclaveKey = { epoch: EPOCH, epochPublic: EPOCH_PUB, rawAttestation: {} };
+    const { checks } = await new RealLocalVerifier().verify(ev, buildExpected(), amdRoots);
+    const ids = checks.map((c) => c.id);
+    expect(ids).toContain('epoch-key-binding');
+    expect(ids).not.toContain('nonce-freshness');
+    // The live fixture binds a client nonce, not this epoch key → must fail.
+    expect(checks.find((c) => c.id === 'epoch-key-binding')!.status).toBe('failed');
+  });
+
+  it('passes end-to-end when runtime_data genuinely binds the epoch key', async () => {
+    const runtime = await epochRuntimeData(EPOCH, EPOCH_PUB);
+    const r = await verifyEpochKeyBinding(runtime, EPOCH, EPOCH_PUB);
+    expect(r.detail).toContain('epoch 42');
   });
 });

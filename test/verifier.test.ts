@@ -156,3 +156,31 @@ describe('pcr15 recomputation (real, not mocked)', () => {
     expect(() => hexToBytes('abc')).toThrow('invalid hex');
   });
 });
+
+describe('AKX flow (attested channel, temenos-vm PR #16)', () => {
+  it('routes phase 5 to the epoch key when the evidence carries one', async () => {
+    const deps = fastMocks();
+    const epochPublic = new Uint8Array(32).fill(7);
+    const obtain = deps.evidenceProvider.obtainEvidence.bind(deps.evidenceProvider);
+    deps.evidenceProvider.obtainEvidence = async (nonce) => {
+      const evidence = await obtain(nonce);
+      evidence.enclaveKey = { epoch: 42, epochPublic, rawAttestation: {} };
+      return evidence;
+    };
+
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+    const session = await verifier.establishVerifiedSession();
+
+    // Phase 5 received the epoch key, not an SPKI pin.
+    const channel = deps.channelBinder.channels[0]!;
+    expect(channel.binding).toEqual({ kind: 'akx-epoch-key', epoch: 42, epochPublic });
+    expect(channel.pinnedSpkiSha256).toBeUndefined();
+
+    // Phase 3 ran the AKX check set.
+    const ids = session.report.localVerification.checks.map((c) => c.id);
+    expect(ids).toContain('epoch-key-binding');
+    expect(ids).not.toContain('nonce-freshness');
+
+    await session.close();
+  });
+});
