@@ -46,6 +46,13 @@ export function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
+/** Encodes raw bytes as standard base64 (browser/Node-portable via btoa). */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return btoa(binary);
+}
+
 export async function sha256(data: Uint8Array): Promise<Uint8Array> {
   const digest = await globalThis.crypto.subtle.digest(
     'SHA-256',
