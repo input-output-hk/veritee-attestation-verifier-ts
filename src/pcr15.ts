@@ -11,16 +11,11 @@ import type { HexString } from './types.js';
  *
  * where extend(pcr, data) = SHA-256(pcr || data).
  *
- * NOTE (server redeploy, 2026-07): the webserver binding moved from an
- * ephemeral root-CA PEM (`webserver_rootca`) to an SPKI public-key pin
- * (`webserver_tls`). The exact third input and whether it is pre-hashed must
- * be re-confirmed against the redeployed attestation-generator before this is
- * wired into the real LocalVerifier — that reconciliation is tracked in phase
- * 3 (issue #3). The extend structure below is unchanged; only the third input
- * needs pinning down.
- *
- * This module is pure (not mocked) and lets the Lace team validate the extend
- * chain against fixtures immediately.
+ * The third input is the canonical (sorted-key, compact) `webserver_tls`
+ * JSON. Attestation documents carrying `version: "1"` hash it with the
+ * {@link TLS_SPKI_EVIDENCE_DOMAIN} domain-separation prefix; legacy documents
+ * (no version field) hash it bare. Both encodings are confirmed against live
+ * deployments — see the known-answer test in test/localVerify.test.ts.
  */
 
 export function hexToBytes(hex: HexString): Uint8Array {
