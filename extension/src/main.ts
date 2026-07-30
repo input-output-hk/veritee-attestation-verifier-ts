@@ -30,7 +30,7 @@ import { MILAN_AMD_ROOTS } from './amd-anchors.js';
 const CONFIG = {
   attestationHost: 'attestation.proofserver.wastedp.io',
   akxServerUrl: 'http://attestation.proofserver.wastedp.io:8000',
-  applicationId: 'a80f497e4de791c30ca7c357937e218cc00f48fff1fd44d2b70cff6f9eb18888',
+  applicationId: 'afe48970b7083e1b2855acce95a488e93a7c257a34f6275e77ac26f79ac7ad05',
   attestationContractAddress: '027929cc0cd67382e600e484bf37cde5e4dfcd00b92c07c01454007cf2644e81',
   indexerUrl: 'https://indexer.preprod.midnight.network/api/v3/graphql',
   wardenUrl: 'https://warden.wastedp.io',

@@ -62,6 +62,13 @@ export interface RawSnpAttestationResponse {
  */
 export interface AttestationJson {
   /**
+   * Static attestation document version. Absent on legacy deployments; "1"
+   * since the generator added domain separation to the PCR15 TLS-evidence
+   * hash (`temenos-tls-spki-v1\0` prefix) — the pcr15-recompute check keys
+   * off its presence.
+   */
+  version?: string;
+  /**
    * TLS channel-binding descriptor. Since the servers moved to publicly-valid
    * (Let's Encrypt) certificates, binding is by SPKI public-key pin rather
    * than by an ephemeral root CA: the pin(s) here are sealed into PCR15, and

@@ -1,4 +1,4 @@
-import { computeExpectedPcr15 } from '../../pcr15.js';
+import { computeExpectedPcr15, TLS_SPKI_EVIDENCE_DOMAIN } from '../../pcr15.js';
 import type { LocalVerifier } from '../localVerify.js';
 import type {
   AttestationEvidence,
@@ -170,7 +170,10 @@ async function verifyPcr15(
   let expectedPcr15: HexString;
   try {
     const boundValue = new TextEncoder().encode(canonicalWebserverTls(tls));
-    expectedPcr15 = await computeExpectedPcr15(ajRoot, boundValue);
+    // Versioned documents ("1") hash the evidence with the temenos-tls-spki-v1
+    // domain prefix; legacy documents (no version field) hash it bare.
+    const domain = evidence.attestationJson.version !== undefined ? TLS_SPKI_EVIDENCE_DOMAIN : undefined;
+    expectedPcr15 = await computeExpectedPcr15(ajRoot, boundValue, domain);
   } catch (e) {
     return { ok: false, detail: `PCR15 recompute failed: ${(e as Error).message}` };
   }

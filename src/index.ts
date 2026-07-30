@@ -101,6 +101,7 @@ export {
 export * as akx from './akx/index.js';
 export {
   computeExpectedPcr15,
+  TLS_SPKI_EVIDENCE_DOMAIN,
   extendPcr,
   sha256,
   hexToBytes,

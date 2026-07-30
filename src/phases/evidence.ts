@@ -89,6 +89,7 @@ export interface RawSnpWireResponse {
 
 /** Minimal shape of attestation.json we depend on. */
 export interface AttestationJsonWire {
+  version?: string;
   webserver_tls?: {
     mode?: string;
     connect_host?: string;
@@ -327,6 +328,8 @@ export function parseAttestationJsonWire(
   }
 
   return {
+    // Absent on legacy documents; "1" since the PCR15 domain-separation change.
+    ...(typeof body.version === 'string' ? { version: body.version } : {}),
     webserverTls: {
       mode: requireField(tls.mode, 'webserver_tls.mode'),
       connectHost: requireField(tls.connect_host, 'webserver_tls.connect_host'),

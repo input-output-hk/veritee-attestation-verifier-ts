@@ -4,8 +4,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   AKX_EPOCH_ATTESTATION_NONCE,
   RealLocalVerifier,
+  TLS_SPKI_EVIDENCE_DOMAIN,
   bytesToBase64,
   bytesToHex,
+  computeExpectedPcr15,
   extractHclAkPub,
   parsePcrDigests,
   parseSnpReport,
@@ -340,5 +342,29 @@ describe('epoch-key binding (AKX flow)', () => {
     const runtime = await epochRuntimeData(EPOCH, EPOCH_PUB);
     const r = await verifyEpochKeyBinding(runtime, EPOCH, EPOCH_PUB);
     expect(r.detail).toContain('epoch 42');
+  });
+});
+
+describe('PCR15 domain separation (attestation.json version "1")', () => {
+  // Known-answer values captured from the live deployment (2026-07-30):
+  // quoted PCR15 from the TPM quote, roothash + webserver_tls from
+  // attestation.json. The versioned generator hashes the canonical evidence
+  // with the temenos-tls-spki-v1 domain prefix; legacy documents hash it bare.
+  const ROOT = 'dfd1e127ddd615914c1eb8dca65db3344647569070d022d2529ec63446042082';
+  const SPKI = '38fe85f560acd38be30151d7509db2f233355036f0744ef610ba254e86ee1e97';
+  const CANONICAL =
+    '{"connect_host":"caddy-in-constrained-attestation-generator-network","connect_port":443,' +
+    `"endpoints":{"api":{"host":"api.proofserver.wastedp.io","spki_sha256":"${SPKI}"},` +
+    `"attestation":{"host":"attestation.proofserver.wastedp.io","spki_sha256":"${SPKI}"}},"mode":"spki"}`;
+  const QUOTED_PCR15 = 'b6fcd0d9c2e5a6d52eee4b9e05125b9e5dc1923b43eb35b91d38cbeaa2eb14e8';
+
+  it('matches the live quoted PCR15 with the domain prefix', async () => {
+    const bound = new TextEncoder().encode(CANONICAL);
+    expect(await computeExpectedPcr15(ROOT, bound, TLS_SPKI_EVIDENCE_DOMAIN)).toBe(QUOTED_PCR15);
+  });
+
+  it('differs without the prefix (legacy encoding is not interchangeable)', async () => {
+    const bound = new TextEncoder().encode(CANONICAL);
+    expect(await computeExpectedPcr15(ROOT, bound)).not.toBe(QUOTED_PCR15);
   });
 });
