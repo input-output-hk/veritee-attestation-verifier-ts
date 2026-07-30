@@ -2,11 +2,12 @@
   "manifest_version": 3,
   "name": "Lace × Temenos — Attestation Verification Simulator",
   "version": "0.1.0",
-  "description": "Live demo of the Midnight proof-server attestation verification flow (phases 1–4), running in an extension like Lace.",
+  "description": "Live demo of the Midnight proof-server attestation verification flow (phases 1–6, AKX attested channel), running in an extension like Lace.",
   "background": { "service_worker": "service-worker.js" },
   "action": { "default_title": "Open the attestation simulator" },
   "host_permissions": [
     "https://attestation.proofserver.wastedp.io/*",
+    "http://attestation.proofserver.wastedp.io/*",
     "https://indexer.preprod.midnight.network/*",
     "https://warden.wastedp.io/*"
   ],
