@@ -279,8 +279,8 @@
         return verdict;
       });
       const channel = await run("bind-channel", () => {
-        const apiPin = this.#resolveApiSpkiPin(evidence.attestationJson.webserverTls);
-        return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, apiPin);
+        const material = this.#resolveBindingMaterial(evidence);
+        return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, material);
       });
       const report = {
         phases: events,
@@ -291,6 +291,25 @@
         establishedAt: Date.now()
       };
       return { report, channel };
+    }
+    /**
+     * Resolves what phase 5 binds to. The epoch key (AKX flow) is only present
+     * on evidence that phases 3–4 verified — its attestation binding is the
+     * `epoch-key-binding` local check — so handing it to the channel binder
+     * extends the same chain of trust, not a new one.
+     */
+    #resolveBindingMaterial(evidence) {
+      if (evidence.enclaveKey) {
+        return {
+          kind: "akx-epoch-key",
+          epoch: evidence.enclaveKey.epoch,
+          epochPublic: evidence.enclaveKey.epochPublic
+        };
+      }
+      return {
+        kind: "spki-pin",
+        spkiSha256: this.#resolveApiSpkiPin(evidence.attestationJson.webserverTls)
+      };
     }
     /**
      * Picks the SPKI pin for the endpoint we actually connect to: the one whose
@@ -376,6 +395,9 @@
     "pcrs-0-4-vs-record",
     "pcr15-recompute"
   ];
+  var AKX_LOCAL_CHECK_IDS = LOCAL_CHECK_IDS.map(
+    (id) => id === "nonce-freshness" ? "epoch-key-binding" : id
+  );
 
   // src/mocks/fixtures.ts
   var hexOf = (byte, len) => byte.toString(16).padStart(2, "0").repeat(len);
@@ -550,7 +572,8 @@
     }
     async verify(evidence, expected, _amdRootCertificates) {
       await delay(this.#latencyMs);
-      const checks = LOCAL_CHECK_IDS.map((id) => {
+      const ids = evidence.enclaveKey ? AKX_LOCAL_CHECK_IDS : LOCAL_CHECK_IDS;
+      const checks = ids.map((id) => {
         if (id === this.failCheck) {
           return { id, status: "failed", detail: "mock: injected failure", mocked: true };
         }
@@ -596,27 +619,30 @@
     constructor(options = {}) {
       this.#latencyMs = options.latencyMs ?? 25;
     }
-    async bind(_proofServerApiUrl, attestedSpkiSha256) {
+    async bind(_proofServerApiUrl, material) {
       await delay(this.#latencyMs);
       if (this.simulateBindingFailure) {
         throw new ChannelBindingError(
           "mock: presented certificate SPKI does not match the attested pin"
         );
       }
-      const channel = new MockBoundChannel(attestedSpkiSha256, this.#latencyMs);
+      const channel = new MockBoundChannel(material, this.#latencyMs);
       this.channels.push(channel);
       return channel;
     }
   };
   var MockBoundChannel = class {
+    binding;
+    /** Present when bound to an SPKI pin (mirrors the real Node channel). */
     pinnedSpkiSha256;
     #latencyMs;
     #usable = true;
     #closed = false;
     /** Number of prove() calls served over this channel. */
     proveCalls = 0;
-    constructor(pinnedSpkiSha256, latencyMs) {
-      this.pinnedSpkiSha256 = pinnedSpkiSha256;
+    constructor(binding, latencyMs) {
+      this.binding = binding;
+      if (binding.kind === "spki-pin") this.pinnedSpkiSha256 = binding.spkiSha256;
       this.#latencyMs = latencyMs;
     }
     /** Simulates a cert rotation (e.g. VM reboot): the pinned SPKI stops matching. */

@@ -1,29 +1,34 @@
-import type { BoundChannel, HexString } from '../types.js';
+import type { BoundChannel, ChannelBindingMaterial } from '../types.js';
 
 /**
  * Phase 5 — Bind the channel.
  *
- * Opens TLS to the proof-server API hostname and verifies that the presented
- * certificate's SPKI SHA-256 equals the attested pin — the value sealed into
- * PCR15 during phase 3. The pin is fixed for the session.
+ * Ties phases 1–4 to *this* connection; without it the flow verifies that a
+ * TEE exists, but not that it is the one being talked to. Two bindings exist
+ * side by side (selected by the material the orchestrator resolves from the
+ * evidence — see {@link ChannelBindingMaterial}):
  *
- * This step ties phases 1–4 to *this* connection; without it the flow
- * verifies that a TEE exists, but not that it is the one being talked to.
- * A proxy with a publicly valid certificate fails here by construction,
- * because its SPKI won't match the attested pin.
+ *  - **SPKI pin** (`NodeTlsChannelBinder`): opens TLS to the proof-server API
+ *    hostname and verifies the presented certificate's SPKI SHA-256 equals the
+ *    attested pin sealed into PCR15. A proxy with a publicly valid certificate
+ *    fails by construction because its SPKI won't match. Needs access to the
+ *    peer certificate, so it is Node/Electron-main only.
  *
- * Real implementation note: the servers now present publicly-valid (Let's
- * Encrypt) certificates, so the TLS handshake itself succeeds in a plain
- * browser fetch — no custom root injection needed. The attestation→connection
- * binding is the SPKI-pin check, which needs access to the peer certificate's
- * public key (e.g. the Electron main process, or a platform TLS hook). This is
- * the main integration point to settle with the Lace team (issue #5).
+ *  - **AKX attested key exchange** (`AkxChannelBinder`, temenos-vm PR #16):
+ *    runs the two-tier handshake against the attestation server — the
+ *    attested epoch key signs a transcript containing our fresh nonce, HPKE
+ *    derives directional AEAD record keys, and requests tunnel end-to-end
+ *    encrypted through POST /proxy. A MITM cannot complete the handshake
+ *    without the enclave-held epoch secret. Plain `fetch` transport, so it
+ *    also runs in a browser/extension.
  */
 export interface ChannelBinder {
   /**
-   * @param proofServerApiUrl base URL of the proof-server API hostname.
-   * @param attestedSpkiSha256 the SPKI SHA-256 (hex) for the api endpoint,
-   *   taken from attestation.json `webserver_tls` and PCR15-verified.
+   * @param proofServerApiUrl base URL of the proof-server API hostname
+   *   (SPKI flow connects to it; the AKX flow reaches the proof server via the
+   *   enclave-side proxy instead and ignores it).
+   * @param material the attested binding material resolved from the verified
+   *   evidence. Implementations must reject a material kind they don't handle.
    */
-  bind(proofServerApiUrl: string, attestedSpkiSha256: HexString): Promise<BoundChannel>;
+  bind(proofServerApiUrl: string, material: ChannelBindingMaterial): Promise<BoundChannel>;
 }

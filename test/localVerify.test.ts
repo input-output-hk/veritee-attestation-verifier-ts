@@ -2,13 +2,18 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  AKX_EPOCH_ATTESTATION_NONCE,
   RealLocalVerifier,
+  TLS_SPKI_EVIDENCE_DOMAIN,
+  bytesToBase64,
   bytesToHex,
+  computeExpectedPcr15,
   extractHclAkPub,
   parsePcrDigests,
   parseSnpReport,
   parseTpmsAttest,
   parseTpmtSignature,
+  verifyEpochKeyBinding,
   verifyNonceFreshness,
   verifyReportDataBinding,
   verifyTpmQuoteSignature,
@@ -16,6 +21,7 @@ import {
   type ExpectedValues,
   type MeasurementRecord,
 } from '../src/index.js';
+import { reportDataFor } from '../src/akx/index.js';
 
 const tee = JSON.parse(
   readFileSync(fileURLToPath(new URL('./fixtures/tee_attestation.json', import.meta.url)), 'utf8'),
@@ -287,5 +293,78 @@ describe('RealLocalVerifier — negative vectors', () => {
     exp.record.applicationDiskRoothash = 'not-hex!'; // pass the cross-check, hit computeExpectedPcr15
     const result = await run(ev, exp); // must resolve, not reject
     expect(check(result.checks, 'pcr15-recompute').status).toBe('failed');
+  });
+});
+
+describe('epoch-key binding (AKX flow)', () => {
+  const EPOCH = 42;
+  const EPOCH_PUB = new Uint8Array(32).fill(7);
+
+  /** runtime_data whose user-data commits to the given epoch key, the way the
+   *  server's PlatformAttester does (nonce "temenos-akx-v1-epoch", payload =
+   *  base64(report_data)). */
+  async function epochRuntimeData(epoch: number, epochPub: Uint8Array): Promise<Uint8Array> {
+    const reportData = await reportDataFor(epoch, epochPub);
+    const payload = bytesToBase64(reportData);
+    const canonical = `{"nonce":"${AKX_EPOCH_ATTESTATION_NONCE}","payload":"${payload}"}`;
+    const digest = new Uint8Array(
+      await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical)),
+    );
+    const userData = bytesToHex(digest) + '00'.repeat(32); // zero-padded to 64 bytes
+    return new TextEncoder().encode(JSON.stringify({ keys: [], 'user-data': userData }));
+  }
+
+  it('accepts runtime_data that binds the epoch key', async () => {
+    const runtime = await epochRuntimeData(EPOCH, EPOCH_PUB);
+    const r = await verifyEpochKeyBinding(runtime, EPOCH, EPOCH_PUB);
+    expect(r.ok, r.detail).toBe(true);
+  });
+
+  it('rejects a different epoch or key (binding is exact)', async () => {
+    const runtime = await epochRuntimeData(EPOCH, EPOCH_PUB);
+    expect((await verifyEpochKeyBinding(runtime, EPOCH + 1, EPOCH_PUB)).ok).toBe(false);
+    const otherKey = new Uint8Array(32).fill(8);
+    expect((await verifyEpochKeyBinding(runtime, EPOCH, otherKey)).ok).toBe(false);
+  });
+
+  it('RealLocalVerifier swaps nonce-freshness for epoch-key-binding on AKX evidence', async () => {
+    const ev = buildEvidence();
+    ev.enclaveKey = { epoch: EPOCH, epochPublic: EPOCH_PUB, rawAttestation: {} };
+    const { checks } = await new RealLocalVerifier().verify(ev, buildExpected(), amdRoots);
+    const ids = checks.map((c) => c.id);
+    expect(ids).toContain('epoch-key-binding');
+    expect(ids).not.toContain('nonce-freshness');
+    // The live fixture binds a client nonce, not this epoch key → must fail.
+    expect(checks.find((c) => c.id === 'epoch-key-binding')!.status).toBe('failed');
+  });
+
+  it('passes end-to-end when runtime_data genuinely binds the epoch key', async () => {
+    const runtime = await epochRuntimeData(EPOCH, EPOCH_PUB);
+    const r = await verifyEpochKeyBinding(runtime, EPOCH, EPOCH_PUB);
+    expect(r.detail).toContain('epoch 42');
+  });
+});
+
+describe('PCR15 domain separation (attestation.json version "1")', () => {
+  // Known-answer values captured from the live deployment (2026-07-30):
+  // quoted PCR15 from the TPM quote, roothash + webserver_tls from
+  // attestation.json. The versioned generator hashes the canonical evidence
+  // with the temenos-tls-spki-v1 domain prefix; legacy documents hash it bare.
+  const ROOT = 'dfd1e127ddd615914c1eb8dca65db3344647569070d022d2529ec63446042082';
+  const SPKI = '38fe85f560acd38be30151d7509db2f233355036f0744ef610ba254e86ee1e97';
+  const CANONICAL =
+    '{"connect_host":"caddy-in-constrained-attestation-generator-network","connect_port":443,' +
+    `"endpoints":{"api":{"host":"api.proofserver.wastedp.io","spki_sha256":"${SPKI}"},` +
+    `"attestation":{"host":"attestation.proofserver.wastedp.io","spki_sha256":"${SPKI}"}},"mode":"spki"}`;
+  const QUOTED_PCR15 = 'b6fcd0d9c2e5a6d52eee4b9e05125b9e5dc1923b43eb35b91d38cbeaa2eb14e8';
+
+  it('matches the live quoted PCR15 with the domain prefix', async () => {
+    const bound = new TextEncoder().encode(CANONICAL);
+    expect(await computeExpectedPcr15(ROOT, bound, TLS_SPKI_EVIDENCE_DOMAIN)).toBe(QUOTED_PCR15);
+  });
+
+  it('differs without the prefix (legacy encoding is not interchangeable)', async () => {
+    const bound = new TextEncoder().encode(CANONICAL);
+    expect(await computeExpectedPcr15(ROOT, bound)).not.toBe(QUOTED_PCR15);
   });
 });

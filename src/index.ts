@@ -24,10 +24,18 @@ export {
 } from './verifier.js';
 export {
   generateNonce,
+  parseAttestationJsonWire,
+  parseRawSnpWireResponse,
   RawSnpEvidenceProvider,
+  type AttestationJsonWire,
   type EvidenceProvider,
   type RawSnpEvidenceProviderOptions,
+  type RawSnpWireResponse,
 } from './phases/evidence.js';
+export {
+  AkxEvidenceProvider,
+  type AkxEvidenceProviderOptions,
+} from './phases/evidence/akxEvidenceProvider.js';
 export type { LedgerClient } from './phases/expectedValues.js';
 export {
   RealLedgerClient,
@@ -58,7 +66,9 @@ export {
 export {
   verifyReportDataBinding,
   verifyNonceFreshness,
+  verifyEpochKeyBinding,
   extractHclAkPub,
+  AKX_EPOCH_ATTESTATION_NONCE,
   type HclAkPub,
 } from './phases/verify/binding.js';
 export { verifySnpSignatureChain } from './phases/verify/snpChain.js';
@@ -81,9 +91,21 @@ export {
 } from './phases/warden/realWardenClient.js';
 export type { ChannelBinder } from './phases/channel.js';
 export {
+  NodeTlsChannelBinder,
+  type NodeTlsChannelBinderOptions,
+} from './phases/channel/nodeTlsChannelBinder.js';
+export {
+  AkxChannelBinder,
+  type AkxChannelBinderOptions,
+} from './phases/channel/akxChannelBinder.js';
+export * as akx from './akx/index.js';
+export {
   computeExpectedPcr15,
+  TLS_SPKI_EVIDENCE_DOMAIN,
   extendPcr,
   sha256,
   hexToBytes,
   bytesToHex,
+  base64ToBytes,
+  bytesToBase64,
 } from './pcr15.js';
