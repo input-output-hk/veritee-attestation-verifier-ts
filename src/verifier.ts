@@ -122,11 +122,15 @@ export class AttestationVerifier {
     });
 
     // Phase 3 — local verification rooted in the shipped AMD certificates.
+    // Each check settling is surfaced as a 'check' event so checklist UIs can
+    // animate rows individually; the failing check's event is delivered
+    // before LocalCheckFailedError is thrown below.
     const localVerification = await run('verify-locally', async () => {
       const result = await this.#deps.localVerifier.verify(
         evidence,
         expected,
         this.#config.amdRootCertificates,
+        (check) => emit({ phase: 'verify-locally', status: 'check', check }),
       );
       const failed = result.checks.find((c) => c.status === 'failed');
       if (failed || !result.ok) {

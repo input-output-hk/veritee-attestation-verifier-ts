@@ -67,7 +67,16 @@ const deps = createMockDependencies();
 const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
 
 // Phase events drive the verification UI ("verifying enclave… 3/5").
+// Phase 3 additionally streams one 'check' event per local check as it
+// settles (in LOCAL_CHECK_IDS / AKX_LOCAL_CHECK_IDS order), so a nine-row
+// checklist can animate individually; on a failing run the failing check's
+// event arrives before LocalCheckFailedError is thrown. The batch in
+// session.report.localVerification is unchanged.
 const session = await verifier.establishVerifiedSession((event) => {
+  if (event.status === 'check') {
+    console.log('  check:', event.check.id, event.check.status);
+    return;
+  }
   console.log(event.phase, event.status);
 });
 
@@ -185,6 +194,17 @@ npm run demo      # build the self-contained Lace simulator → demo/index.html
 ```
 
 Layout: `src/types.ts` (domain types), `src/phases/*` (one interface per phase, with implementation notes), `src/akx/*` (AKX client crypto: transcript, epoch key, HPKE sender, record layer), `src/verifier.ts` (orchestrator + session), `src/pcr15.ts` (real PCR15 math), `src/mocks/*` (mock implementations + fixtures).
+
+### Distribution (Lace tarball)
+
+Lace consumes this package as a committed `npm pack` tarball (`file:` dependency) until it is
+published to npm. `prepack` rebuilds `dist/` from scratch, so `npm pack` from a clean clone is
+reproducible. To cut a release: bump `version` in package.json, tag it `vX.Y.Z`, and push the tag —
+the `release` workflow verifies (typecheck + tests), packs, and attaches the tarball plus a
+SHA-256 checksum to a GitHub Release for that tag, giving the committed tarball provenance.
+API changes require a version bump + tag. The package declares `sideEffects: false`
+(nothing in `src/` — including the vendored contract bindings — is imported for a side effect),
+so consumers' bundlers can tree-shake it.
 
 Two env-gated suites skip by default and run when pointed at their targets:
 `AKX_ENCLAVE_STUB=<temenos-vm>/server/akx/target/debug/examples/enclave_stub npm test`

@@ -97,32 +97,39 @@ export class MockLocalVerifier implements LocalVerifier {
     evidence: AttestationEvidence,
     expected: ExpectedValues,
     _amdRootCertificates: PemString[],
+    onCheck?: (check: CheckResult) => void,
   ): Promise<LocalVerificationResult> {
     await delay(this.#latencyMs);
 
-    // Mirror the real verifier's check selection: AKX evidence swaps
-    // nonce-freshness for epoch-key-binding.
-    const ids = evidence.enclaveKey ? AKX_LOCAL_CHECK_IDS : LOCAL_CHECK_IDS;
-    const checks: CheckResult[] = ids.map((id) => {
-      if (id === this.failCheck) {
-        return { id, status: 'failed', detail: 'mock: injected failure', mocked: true };
-      }
-      return { id, status: 'passed', detail: 'mock: not actually verified', mocked: true };
-    });
-
     // One real cross-check even in the mock: the app-disk root hash served in
     // attestation.json must equal the on-chain value (input to pcr15-recompute).
-    if (
+    const roothashMismatch =
       evidence.attestationJson.applicationDiskRoothash !==
-      expected.record.applicationDiskRoothash
-    ) {
-      const idx = checks.findIndex((c) => c.id === 'pcr15-recompute');
-      checks[idx] = {
-        id: 'pcr15-recompute',
-        status: 'failed',
-        detail: 'attestation.json app-disk roothash does not match on-chain record',
-        mocked: true,
-      };
+      expected.record.applicationDiskRoothash;
+
+    // Mirror the real verifier's check selection: AKX evidence swaps
+    // nonce-freshness for epoch-key-binding. Checks settle one at a time
+    // (staggered like the real crypto) and stream through onCheck, so a
+    // checklist UI animates the same way against the mock as for real.
+    const ids = evidence.enclaveKey ? AKX_LOCAL_CHECK_IDS : LOCAL_CHECK_IDS;
+    const checks: CheckResult[] = [];
+    for (const id of ids) {
+      await delay(this.#latencyMs / 5);
+      let check: CheckResult;
+      if (id === this.failCheck) {
+        check = { id, status: 'failed', detail: 'mock: injected failure', mocked: true };
+      } else if (id === 'pcr15-recompute' && roothashMismatch) {
+        check = {
+          id,
+          status: 'failed',
+          detail: 'attestation.json app-disk roothash does not match on-chain record',
+          mocked: true,
+        };
+      } else {
+        check = { id, status: 'passed', detail: 'mock: not actually verified', mocked: true };
+      }
+      checks.push(check);
+      onCheck?.(check);
     }
 
     return { checks, ok: checks.every((c) => c.status === 'passed') };

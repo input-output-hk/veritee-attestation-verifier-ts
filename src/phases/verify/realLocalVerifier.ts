@@ -31,10 +31,14 @@ export class RealLocalVerifier implements LocalVerifier {
     evidence: AttestationEvidence,
     expected: ExpectedValues,
     amdRootCertificates: PemString[],
+    onCheck?: (check: CheckResult) => void,
   ): Promise<LocalVerificationResult> {
     const checks: CheckResult[] = [];
-    const real = (id: LocalCheckId, r: { ok: boolean; detail: string }) =>
-      checks.push({ id, status: r.ok ? 'passed' : 'failed', detail: r.detail, mocked: false });
+    const real = (id: LocalCheckId, r: { ok: boolean; detail: string }) => {
+      const check: CheckResult = { id, status: r.ok ? 'passed' : 'failed', detail: r.detail, mocked: false };
+      checks.push(check);
+      onCheck?.(check);
+    };
 
     let report: SnpReport | null = null;
     let parseError = '';

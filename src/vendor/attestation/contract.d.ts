@@ -39,6 +39,16 @@ export type ImpureCircuits<PS> = {
   put_revocation(context: __compactRuntime.CircuitContext<PS>, r_0: Revocation): __compactRuntime.CircuitResults<PS, []>;
 }
 
+export type ProvableCircuits<PS> = {
+  put(context: __compactRuntime.CircuitContext<PS>,
+      id_0: Uint8Array,
+      att_0: Attestation): __compactRuntime.CircuitResults<PS, []>;
+  put_verification(context: __compactRuntime.CircuitContext<PS>,
+                   id_0: Uint8Array,
+                   v_0: Verification): __compactRuntime.CircuitResults<PS, []>;
+  put_revocation(context: __compactRuntime.CircuitContext<PS>, r_0: Revocation): __compactRuntime.CircuitResults<PS, []>;
+}
+
 export type PureCircuits = {
 }
 
@@ -85,6 +95,7 @@ export declare class Contract<PS = any, W extends Witnesses<PS> = Witnesses<PS>>
   witnesses: W;
   circuits: Circuits<PS>;
   impureCircuits: ImpureCircuits<PS>;
+  provableCircuits: ProvableCircuits<PS>;
   constructor(witnesses: W);
   initialState(context: __compactRuntime.ConstructorContext<PS>,
                initial_warden_0: { bytes: Uint8Array }): __compactRuntime.ConstructorResult<PS>;
