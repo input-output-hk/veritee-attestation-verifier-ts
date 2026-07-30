@@ -410,7 +410,18 @@ export interface ProveResponse {
 export type PhaseEvent =
   | { phase: VerificationPhase; status: 'started' }
   | { phase: VerificationPhase; status: 'completed'; detail?: string }
-  | { phase: VerificationPhase; status: 'failed'; error: Error };
+  | { phase: VerificationPhase; status: 'failed'; error: Error }
+  /**
+   * Per-check progress: emitted once for each local check as it settles,
+   * between phase 3's 'started' and its terminal event, in the documented
+   * check order ({@link LOCAL_CHECK_IDS} / {@link AKX_LOCAL_CHECK_IDS}), so a
+   * checklist UI can animate the nine rows individually. On a failing run the
+   * failing check's event (status 'failed' inside `check`) is delivered
+   * before the pipeline throws `LocalCheckFailedError`. Additive: phase
+   * events are unchanged and `report.localVerification` still carries the
+   * full batch.
+   */
+  | { phase: 'verify-locally'; status: 'check'; check: CheckResult };
 
 export type PhaseListener = (event: PhaseEvent) => void;
 

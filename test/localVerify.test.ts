@@ -368,3 +368,41 @@ describe('PCR15 domain separation (attestation.json version "1")', () => {
     expect(await computeExpectedPcr15(ROOT, bound)).not.toBe(QUOTED_PCR15);
   });
 });
+
+describe('RealLocalVerifier — per-check streaming (onCheck)', () => {
+  it('emits each check as it settles, in order, matching the returned batch', async () => {
+    const streamed: { id: string; status: string }[] = [];
+    const result = await new RealLocalVerifier().verify(
+      buildEvidence(),
+      buildExpected(),
+      amdRoots,
+      (check) => streamed.push(check),
+    );
+    expect(streamed).toEqual(result.checks);
+    expect(streamed.map((c) => c.id)).toEqual([
+      'snp-signature-chain',
+      'report-data-binding',
+      'nonce-freshness',
+      'ak-extraction',
+      'report-fields-vs-record',
+      'tpm-quote-signature',
+      'tpm-quote-pcr-digest',
+      'pcrs-0-4-vs-record',
+      'pcr15-recompute',
+    ]);
+  });
+
+  it('streams failed checks too (the run continues through all nine)', async () => {
+    const streamed: { id: string; status: string }[] = [];
+    const tampered = reportBytes.slice();
+    tampered[0x200] ^= 0xff;
+    await new RealLocalVerifier().verify(
+      buildEvidence({ report: tampered }),
+      buildExpected(),
+      amdRoots,
+      (check) => streamed.push(check),
+    );
+    expect(streamed).toHaveLength(9);
+    expect(streamed.find((c) => c.id === 'snp-signature-chain')!.status).toBe('failed');
+  });
+});

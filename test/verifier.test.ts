@@ -3,6 +3,7 @@ import {
   AttestationVerifier,
   ChannelBindingError,
   DappRevokedError,
+  LOCAL_CHECK_IDS,
   LocalCheckFailedError,
   VERIFICATION_PHASES,
   WardenRejectedError,
@@ -182,5 +183,54 @@ describe('AKX flow (attested channel, temenos-vm PR #16)', () => {
     expect(ids).not.toContain('nonce-freshness');
 
     await session.close();
+  });
+});
+
+describe('per-check progress events (Lace checklist UI)', () => {
+  it('emits a check event per local check, in order, inside phase 3', async () => {
+    const deps = fastMocks();
+    const events: PhaseEvent[] = [];
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+    const session = await verifier.establishVerifiedSession((e) => events.push(e));
+
+    const checkEvents = events.filter((e) => e.status === 'check');
+    expect(checkEvents).toHaveLength(9);
+    expect(checkEvents.map((e) => e.check.id)).toEqual([...LOCAL_CHECK_IDS]);
+    expect(checkEvents.every((e) => e.phase === 'verify-locally')).toBe(true);
+    expect(checkEvents.every((e) => e.check.status === 'passed')).toBe(true);
+
+    // All nine land between phase 3's 'started' and its 'completed'.
+    const started = events.findIndex((e) => e.phase === 'verify-locally' && e.status === 'started');
+    const completed = events.findIndex((e) => e.phase === 'verify-locally' && e.status === 'completed');
+    for (const e of checkEvents) {
+      const i = events.indexOf(e);
+      expect(i).toBeGreaterThan(started);
+      expect(i).toBeLessThan(completed);
+    }
+
+    // Additive: the batch in the report is unchanged and matches the stream.
+    expect(session.report.localVerification.checks).toEqual(checkEvents.map((e) => e.check));
+    await session.close();
+  });
+
+  it('delivers the failing check event before LocalCheckFailedError', async () => {
+    const deps = fastMocks();
+    deps.localVerifier.failCheck = 'tpm-quote-signature';
+    const events: PhaseEvent[] = [];
+    const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
+
+    const error = await verifier.establishVerifiedSession((e) => events.push(e)).catch((e) => e);
+    expect(error).toBeInstanceOf(LocalCheckFailedError);
+    expect(error.checkId).toBe('tpm-quote-signature');
+
+    // The failing check streamed (status 'failed'), before the phase failed —
+    // and the run continued through all nine checks first.
+    const failedCheck = events.findIndex(
+      (e) => e.status === 'check' && e.check.id === 'tpm-quote-signature' && e.check.status === 'failed',
+    );
+    const phaseFailed = events.findIndex((e) => e.phase === 'verify-locally' && e.status === 'failed');
+    expect(failedCheck).toBeGreaterThan(-1);
+    expect(phaseFailed).toBeGreaterThan(failedCheck);
+    expect(events.filter((e) => e.status === 'check')).toHaveLength(9);
   });
 });

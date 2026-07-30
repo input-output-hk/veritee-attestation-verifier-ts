@@ -235,7 +235,13 @@ async function runFlow(
   if (toggles.failCheck) deps.localVerifier.failCheck = toggles.failCheck;
 
   const onPhase = (event: PhaseEvent) => {
-    if (event.status === 'started') {
+    if (event.status === 'check') {
+      // Per-check progress: append the row as each local check settles, so
+      // the checklist animates instead of appearing as a batch.
+      const local = states.get('verify-locally') ?? { status: 'running' as Status };
+      local.checks = [...(local.checks ?? []), event.check];
+      states.set('verify-locally', local);
+    } else if (event.status === 'started') {
       startedAt.set(event.phase, now());
       states.set(event.phase, { status: 'running' });
     } else {
@@ -253,13 +259,8 @@ async function runFlow(
 
   const verifier = new AttestationVerifier(deps, config);
   try {
+    // The per-check breakdown streams in via 'check' events during phase 3.
     const session = await verifier.establishVerifiedSession(onPhase);
-    // Attach the per-check breakdown for phase 3 now that the report exists.
-    const local = states.get('verify-locally');
-    if (local) {
-      local.checks = session.report.localVerification.checks;
-      render();
-    }
     await session.prove({ body: new TextEncoder().encode('{"demo":"proof-request"}') });
     summary.textContent = '✓ Session verified and /prove succeeded';
     summary.className = 'summary ok';

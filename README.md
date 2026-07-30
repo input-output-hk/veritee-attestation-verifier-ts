@@ -67,7 +67,16 @@ const deps = createMockDependencies();
 const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);
 
 // Phase events drive the verification UI ("verifying enclave… 3/5").
+// Phase 3 additionally streams one 'check' event per local check as it
+// settles (in LOCAL_CHECK_IDS / AKX_LOCAL_CHECK_IDS order), so a nine-row
+// checklist can animate individually; on a failing run the failing check's
+// event arrives before LocalCheckFailedError is thrown. The batch in
+// session.report.localVerification is unchanged.
 const session = await verifier.establishVerifiedSession((event) => {
+  if (event.status === 'check') {
+    console.log('  check:', event.check.id, event.check.status);
+    return;
+  }
   console.log(event.phase, event.status);
 });
 

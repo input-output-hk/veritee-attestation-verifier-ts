@@ -1,5 +1,6 @@
 import type {
   AttestationEvidence,
+  CheckResult,
   ExpectedValues,
   LocalVerificationResult,
   PemString,
@@ -47,10 +48,16 @@ export interface LocalVerifier {
    * Returns the per-check results. Returns (rather than throws) failed
    * checks so Lace can display the full checklist; the orchestrator throws
    * LocalCheckFailedError on the first failed check.
+   *
+   * @param onCheck optional progress callback, invoked once per check as it
+   *   settles, in the documented order (including failed checks — the run
+   *   continues through all checks). The orchestrator forwards these to the
+   *   PhaseListener as `{ phase: 'verify-locally', status: 'check', check }`.
    */
   verify(
     evidence: AttestationEvidence,
     expected: ExpectedValues,
     amdRootCertificates: PemString[],
+    onCheck?: (check: CheckResult) => void,
   ): Promise<LocalVerificationResult>;
 }

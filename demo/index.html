@@ -191,6 +191,11 @@
     }
   };
 
+  // src/pcr15.ts
+  var TLS_SPKI_EVIDENCE_DOMAIN = new TextEncoder().encode(
+    "temenos-tls-spki-v1\0"
+  );
+
   // src/phases/evidence.ts
   function generateNonce() {
     const bytes = new Uint8Array(32);
@@ -257,7 +262,8 @@
         const result = await this.#deps.localVerifier.verify(
           evidence,
           expected,
-          this.#config.amdRootCertificates
+          this.#config.amdRootCertificates,
+          (check) => emit({ phase: "verify-locally", status: "check", check })
         );
         const failed = result.checks.find((c) => c.status === "failed");
         if (failed || !result.ok) {
@@ -570,23 +576,28 @@
       this.#latencyMs = options.latencyMs ?? 25;
       this.failCheck = options.failCheck;
     }
-    async verify(evidence, expected, _amdRootCertificates) {
+    async verify(evidence, expected, _amdRootCertificates, onCheck) {
       await delay(this.#latencyMs);
+      const roothashMismatch = evidence.attestationJson.applicationDiskRoothash !== expected.record.applicationDiskRoothash;
       const ids = evidence.enclaveKey ? AKX_LOCAL_CHECK_IDS : LOCAL_CHECK_IDS;
-      const checks = ids.map((id) => {
+      const checks = [];
+      for (const id of ids) {
+        await delay(this.#latencyMs / 5);
+        let check;
         if (id === this.failCheck) {
-          return { id, status: "failed", detail: "mock: injected failure", mocked: true };
+          check = { id, status: "failed", detail: "mock: injected failure", mocked: true };
+        } else if (id === "pcr15-recompute" && roothashMismatch) {
+          check = {
+            id,
+            status: "failed",
+            detail: "attestation.json app-disk roothash does not match on-chain record",
+            mocked: true
+          };
+        } else {
+          check = { id, status: "passed", detail: "mock: not actually verified", mocked: true };
         }
-        return { id, status: "passed", detail: "mock: not actually verified", mocked: true };
-      });
-      if (evidence.attestationJson.applicationDiskRoothash !== expected.record.applicationDiskRoothash) {
-        const idx = checks.findIndex((c) => c.id === "pcr15-recompute");
-        checks[idx] = {
-          id: "pcr15-recompute",
-          status: "failed",
-          detail: "attestation.json app-disk roothash does not match on-chain record",
-          mocked: true
-        };
+        checks.push(check);
+        onCheck?.(check);
       }
       return { checks, ok: checks.every((c) => c.status === "passed") };
     }
@@ -835,7 +846,11 @@
     deps.channelBinder.simulateBindingFailure = toggles.bindingFail;
     if (toggles.failCheck) deps.localVerifier.failCheck = toggles.failCheck;
     const onPhase = (event) => {
-      if (event.status === "started") {
+      if (event.status === "check") {
+        const local = states.get("verify-locally") ?? { status: "running" };
+        local.checks = [...local.checks ?? [], event.check];
+        states.set("verify-locally", local);
+      } else if (event.status === "started") {
         startedAt.set(event.phase, now());
         states.set(event.phase, { status: "running" });
       } else {
@@ -853,11 +868,6 @@
     const verifier = new AttestationVerifier(deps, config);
     try {
       const session = await verifier.establishVerifiedSession(onPhase);
-      const local = states.get("verify-locally");
-      if (local) {
-        local.checks = session.report.localVerification.checks;
-        render();
-      }
       await session.prove({ body: new TextEncoder().encode('{"demo":"proof-request"}') });
       summary.textContent = "\u2713 Session verified and /prove succeeded";
       summary.className = "summary ok";
