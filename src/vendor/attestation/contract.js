@@ -1,5 +1,5 @@
 import * as __compactRuntime from '@midnight-ntwrk/compact-runtime';
-__compactRuntime.checkRuntimeVersion('0.14.0');
+__compactRuntime.checkRuntimeVersion('0.15.0');
 
 const _descriptor_0 = new __compactRuntime.CompactTypeBytes(32);
 
@@ -271,6 +271,11 @@ export class Contract {
       }
     };
     this.impureCircuits = {
+      put: this.circuits.put,
+      put_verification: this.circuits.put_verification,
+      put_revocation: this.circuits.put_revocation
+    };
+    this.provableCircuits = {
       put: this.circuits.put,
       put_verification: this.circuits.put_verification,
       put_revocation: this.circuits.put_revocation
@@ -931,3 +936,4 @@ const _dummyContract = new Contract({ });
 export const pureCircuits = {};
 export const contractReferenceLocations =
   { tag: 'publicLedgerArray', indices: { } };
+//# sourceMappingURL=index.js.map
