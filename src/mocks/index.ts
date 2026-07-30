@@ -21,6 +21,7 @@ import type { VerifierDependencies } from '../verifier.js';
 import type {
   AttestationEvidence,
   BoundChannel,
+  ChannelBindingMaterial,
   CheckResult,
   ExpectedValues,
   HexString,
@@ -31,7 +32,7 @@ import type {
   ProveResponse,
   WardenVerdict,
 } from '../types.js';
-import { LOCAL_CHECK_IDS } from '../types.js';
+import { AKX_LOCAL_CHECK_IDS, LOCAL_CHECK_IDS } from '../types.js';
 import {
   buildFixtureEvidence,
   buildFixtureExpectedValues,
@@ -99,7 +100,10 @@ export class MockLocalVerifier implements LocalVerifier {
   ): Promise<LocalVerificationResult> {
     await delay(this.#latencyMs);
 
-    const checks: CheckResult[] = LOCAL_CHECK_IDS.map((id) => {
+    // Mirror the real verifier's check selection: AKX evidence swaps
+    // nonce-freshness for epoch-key-binding.
+    const ids = evidence.enclaveKey ? AKX_LOCAL_CHECK_IDS : LOCAL_CHECK_IDS;
+    const checks: CheckResult[] = ids.map((id) => {
       if (id === this.failCheck) {
         return { id, status: 'failed', detail: 'mock: injected failure', mocked: true };
       }
@@ -158,29 +162,32 @@ export class MockChannelBinder implements ChannelBinder {
     this.#latencyMs = options.latencyMs ?? 25;
   }
 
-  async bind(_proofServerApiUrl: string, attestedSpkiSha256: HexString): Promise<BoundChannel> {
+  async bind(_proofServerApiUrl: string, material: ChannelBindingMaterial): Promise<BoundChannel> {
     await delay(this.#latencyMs);
     if (this.simulateBindingFailure) {
       throw new ChannelBindingError(
         'mock: presented certificate SPKI does not match the attested pin',
       );
     }
-    const channel = new MockBoundChannel(attestedSpkiSha256, this.#latencyMs);
+    const channel = new MockBoundChannel(material, this.#latencyMs);
     this.channels.push(channel);
     return channel;
   }
 }
 
 export class MockBoundChannel implements BoundChannel {
-  readonly pinnedSpkiSha256: HexString;
+  readonly binding: ChannelBindingMaterial;
+  /** Present when bound to an SPKI pin (mirrors the real Node channel). */
+  readonly pinnedSpkiSha256?: HexString;
   #latencyMs: number;
   #usable = true;
   #closed = false;
   /** Number of prove() calls served over this channel. */
   proveCalls = 0;
 
-  constructor(pinnedSpkiSha256: HexString, latencyMs: number) {
-    this.pinnedSpkiSha256 = pinnedSpkiSha256;
+  constructor(binding: ChannelBindingMaterial, latencyMs: number) {
+    this.binding = binding;
+    if (binding.kind === 'spki-pin') this.pinnedSpkiSha256 = binding.spkiSha256;
     this.#latencyMs = latencyMs;
   }
 

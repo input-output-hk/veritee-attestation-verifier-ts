@@ -1,4 +1,5 @@
-import { bytesToHex, sha256 } from '../../pcr15.js';
+import { bytesToBase64, bytesToHex, sha256 } from '../../pcr15.js';
+import { reportDataFor } from '../../akx/index.js';
 import type { HexString } from '../../types.js';
 import type { SnpReport } from './snpReport.js';
 
@@ -105,6 +106,50 @@ export async function verifyNonceFreshness(
     detail: ok
       ? 'user-data matches SHA-256 of the canonical nonce binding'
       : `user-data ${bytesToHex(prefix)} != expected ${bytesToHex(expected)}`,
+  };
+}
+
+/**
+ * The fixed nonce the server's `PlatformAttester` passes to
+ * `generate_attestation` when attesting an epoch key (temenos-vm PR #16,
+ * `enclave_key.rs`) — required by the raw-report path when a payload is present.
+ */
+export const AKX_EPOCH_ATTESTATION_NONCE = 'temenos-akx-v1-epoch';
+
+/**
+ * Check 3 (AKX variant) — epoch-key-binding: the `user-data` inside
+ * runtime_data commits to the epoch key. The server attests the epoch key by
+ * passing `nonce = "temenos-akx-v1-epoch"` and `payload = base64(report_data)`
+ * where `report_data = SHA-256("temenos-akx-v1" ‖ "epoch" ‖ epoch ‖ pk_e) ‖ 0³²`,
+ * so user-data is the SHA-256 of the canonical `{ nonce, payload }` encoding —
+ * the same binding {@link verifyNonceFreshness} checks for the classic flow.
+ *
+ * CAVEAT (temenos-vm PR #16 open item): the canonical `{nonce, payload}`
+ * encoding is inherited from the live `/tee_attestation` behaviour and both
+ * inputs here are simple ASCII, but the epoch path itself has not run on a CVM
+ * yet — re-confirm against a live `GET /enclave-key` before relying on it.
+ */
+export async function verifyEpochKeyBinding(
+  runtimeData: Uint8Array,
+  epoch: number,
+  epochPublic: Uint8Array,
+): Promise<{ ok: boolean; detail: string }> {
+  let reportData: Uint8Array;
+  try {
+    reportData = await reportDataFor(epoch, epochPublic);
+  } catch (e) {
+    return { ok: false, detail: `report_data recompute failed: ${(e as Error).message}` };
+  }
+  const result = await verifyNonceFreshness(
+    runtimeData,
+    AKX_EPOCH_ATTESTATION_NONCE,
+    bytesToBase64(reportData),
+  );
+  return {
+    ok: result.ok,
+    detail: result.ok
+      ? `user-data binds the epoch key (report_data recomputed from epoch ${epoch} + pk_e)`
+      : `epoch-key binding failed: ${result.detail}`,
   };
 }
 

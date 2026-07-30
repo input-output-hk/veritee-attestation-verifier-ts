@@ -68,8 +68,12 @@ interface Closable {
   close(): Promise<void>;
 }
 
-/** Minimal shape of the raw-mode /tee_attestation response we depend on. */
-interface RawSnpWireResponse {
+/**
+ * Minimal shape of the raw-mode attestation `ResponseStruct` we depend on —
+ * returned by `/tee_attestation`, and carried verbatim (base64-encoded) in the
+ * `attestation` field of `GET /enclave-key` (AKX flow).
+ */
+export interface RawSnpWireResponse {
   attestation?: {
     mode?: string;
     evidence?: {
@@ -84,7 +88,8 @@ interface RawSnpWireResponse {
 }
 
 /** Minimal shape of attestation.json we depend on. */
-interface AttestationJsonWire {
+export interface AttestationJsonWire {
+  version?: string;
   webserver_tls?: {
     mode?: string;
     connect_host?: string;
@@ -171,47 +176,7 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
     url.searchParams.set('nonce', nonce);
 
     const body = await this.#getJson<RawSnpWireResponse>(url.toString(), this.#insecureTls);
-
-    const mode = body.attestation?.mode;
-    if (mode !== 'raw_sev_snp') {
-      throw new AttestationVerificationError(
-        'obtain-evidence',
-        `expected attestation mode 'raw_sev_snp', got '${mode ?? '<missing>'}'`,
-      );
-    }
-
-    const evidence = body.attestation?.evidence;
-    const reportB64 = requireField(evidence?.report, 'attestation.evidence.report');
-    const vcek = requireField(evidence?.vcek, 'attestation.evidence.vcek');
-    const runtimeDataB64 = requireField(
-      evidence?.runtime_data,
-      'attestation.evidence.runtime_data',
-    );
-    const msgB64 = requireField(body.msg, 'msg');
-    const sigB64 = requireField(body.sig, 'sig');
-    const pcrB64 = requireField(body.pcr, 'pcr');
-
-    const report = decodeBase64(reportB64, 'attestation.evidence.report');
-    if (report.length !== SNP_REPORT_LENGTH) {
-      throw new AttestationVerificationError(
-        'obtain-evidence',
-        `SNP report is ${report.length} bytes, expected ${SNP_REPORT_LENGTH}`,
-      );
-    }
-
-    return {
-      snpResponse: {
-        report,
-        vcek,
-        // Byte-exact: phase 3 checks report_data == SHA-256(runtime_data).
-        runtimeData: decodeBase64(runtimeDataB64, 'attestation.evidence.runtime_data'),
-      },
-      tpmQuote: {
-        message: decodeBase64(msgB64, 'msg'),
-        signature: decodeBase64(sigB64, 'sig'),
-        pcr: decodeBase64(pcrB64, 'pcr'),
-      },
-    };
+    return parseRawSnpWireResponse(body);
   }
 
   async #fetchAttestationJson(): Promise<AttestationEvidence['attestationJson']> {
@@ -219,44 +184,7 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
       this.#attestationJsonUrl,
       this.#insecureTls,
     );
-
-    const tls = body.webserver_tls;
-    if (!tls || typeof tls !== 'object' || Array.isArray(tls)) {
-      throw new AttestationVerificationError(
-        'obtain-evidence',
-        "attestation.json field 'webserver_tls' is missing or not an object",
-      );
-    }
-    const wireEndpoints = tls.endpoints ?? {};
-    const endpoints: Record<string, { host: string; spkiSha256: HexString }> = {};
-    for (const [role, ep] of Object.entries(wireEndpoints)) {
-      endpoints[role] = {
-        host: requireField(ep?.host, `webserver_tls.endpoints.${role}.host`),
-        spkiSha256: requireField(
-          ep?.spki_sha256,
-          `webserver_tls.endpoints.${role}.spki_sha256`,
-        ),
-      };
-    }
-    if (Object.keys(endpoints).length === 0) {
-      throw new AttestationVerificationError(
-        'obtain-evidence',
-        "attestation.json 'webserver_tls.endpoints' is empty",
-      );
-    }
-
-    return {
-      webserverTls: {
-        mode: requireField(tls.mode, 'webserver_tls.mode'),
-        connectHost: requireField(tls.connect_host, 'webserver_tls.connect_host'),
-        connectPort: tls.connect_port ?? 443,
-        endpoints,
-      },
-      applicationDiskRoothash: requireField(
-        body.application_disk_roothash,
-        'application_disk_roothash',
-      ),
-    };
+    return parseAttestationJsonWire(body);
   }
 
   async #getJson<T>(url: string, insecureTls = false): Promise<T> {
@@ -317,6 +245,102 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
     }
     return this.#insecureInit.then((r) => r.init);
   }
+}
+
+/**
+ * Validates and decodes a raw-mode attestation `ResponseStruct` into the
+ * evidence shape phase 3 consumes. Shared by {@link RawSnpEvidenceProvider}
+ * (`/tee_attestation` body) and `AkxEvidenceProvider` (the decoded
+ * `attestation` bundle from `GET /enclave-key`).
+ */
+export function parseRawSnpWireResponse(
+  body: RawSnpWireResponse,
+): Pick<AttestationEvidence, 'snpResponse' | 'tpmQuote'> {
+  const mode = body.attestation?.mode;
+  if (mode !== 'raw_sev_snp') {
+    throw new AttestationVerificationError(
+      'obtain-evidence',
+      `expected attestation mode 'raw_sev_snp', got '${mode ?? '<missing>'}'`,
+    );
+  }
+
+  const evidence = body.attestation?.evidence;
+  const reportB64 = requireField(evidence?.report, 'attestation.evidence.report');
+  const vcek = requireField(evidence?.vcek, 'attestation.evidence.vcek');
+  const runtimeDataB64 = requireField(
+    evidence?.runtime_data,
+    'attestation.evidence.runtime_data',
+  );
+  const msgB64 = requireField(body.msg, 'msg');
+  const sigB64 = requireField(body.sig, 'sig');
+  const pcrB64 = requireField(body.pcr, 'pcr');
+
+  const report = decodeBase64(reportB64, 'attestation.evidence.report');
+  if (report.length !== SNP_REPORT_LENGTH) {
+    throw new AttestationVerificationError(
+      'obtain-evidence',
+      `SNP report is ${report.length} bytes, expected ${SNP_REPORT_LENGTH}`,
+    );
+  }
+
+  return {
+    snpResponse: {
+      report,
+      vcek,
+      // Byte-exact: phase 3 checks report_data == SHA-256(runtime_data).
+      runtimeData: decodeBase64(runtimeDataB64, 'attestation.evidence.runtime_data'),
+    },
+    tpmQuote: {
+      message: decodeBase64(msgB64, 'msg'),
+      signature: decodeBase64(sigB64, 'sig'),
+      pcr: decodeBase64(pcrB64, 'pcr'),
+    },
+  };
+}
+
+/** Validates attestation.json into the evidence shape phases 3/5 consume. */
+export function parseAttestationJsonWire(
+  body: AttestationJsonWire,
+): AttestationEvidence['attestationJson'] {
+  const tls = body.webserver_tls;
+  if (!tls || typeof tls !== 'object' || Array.isArray(tls)) {
+    throw new AttestationVerificationError(
+      'obtain-evidence',
+      "attestation.json field 'webserver_tls' is missing or not an object",
+    );
+  }
+  const wireEndpoints = tls.endpoints ?? {};
+  const endpoints: Record<string, { host: string; spkiSha256: HexString }> = {};
+  for (const [role, ep] of Object.entries(wireEndpoints)) {
+    endpoints[role] = {
+      host: requireField(ep?.host, `webserver_tls.endpoints.${role}.host`),
+      spkiSha256: requireField(
+        ep?.spki_sha256,
+        `webserver_tls.endpoints.${role}.spki_sha256`,
+      ),
+    };
+  }
+  if (Object.keys(endpoints).length === 0) {
+    throw new AttestationVerificationError(
+      'obtain-evidence',
+      "attestation.json 'webserver_tls.endpoints' is empty",
+    );
+  }
+
+  return {
+    // Absent on legacy documents; "1" since the PCR15 domain-separation change.
+    ...(typeof body.version === 'string' ? { version: body.version } : {}),
+    webserverTls: {
+      mode: requireField(tls.mode, 'webserver_tls.mode'),
+      connectHost: requireField(tls.connect_host, 'webserver_tls.connect_host'),
+      connectPort: tls.connect_port ?? 443,
+      endpoints,
+    },
+    applicationDiskRoothash: requireField(
+      body.application_disk_roothash,
+      'application_disk_roothash',
+    ),
+  };
 }
 
 function requireField(value: string | undefined, field: string): string {

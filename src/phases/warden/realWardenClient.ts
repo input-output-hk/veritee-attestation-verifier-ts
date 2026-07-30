@@ -1,4 +1,6 @@
 import { AttestationVerificationError } from '../../errors.js';
+import { reportDataFor } from '../../akx/index.js';
+import { bytesToBase64 } from '../../pcr15.js';
 import type { AttestationEvidence, VerifierConfig, WardenVerdict } from '../../types.js';
 import type { WardenClient } from '../warden.js';
 
@@ -54,12 +56,7 @@ export class RealWardenClient implements WardenClient {
     registrationId: string,
     evidence: AttestationEvidence,
   ): Promise<WardenVerdict> {
-    const body = {
-      dapp_id: registrationId,
-      tee_attestation: reconstructTeeAttestation(evidence),
-      nonce: evidence.nonce,
-      payload: {},
-    };
+    const body = await buildVerifyRequestBody(registrationId, evidence);
 
     let response: Response;
     try {
@@ -96,11 +93,36 @@ export class RealWardenClient implements WardenClient {
   }
 }
 
-/** Standard base64 (matches the server's BASE64_STANDARD encoding). */
-function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
-  return btoa(binary);
+/**
+ * Builds the verify_attestation request. Two shapes, matching the reference
+ * clients byte-for-byte:
+ *  - classic: `{ dapp_id, tee_attestation (reconstructed), nonce, payload }` —
+ *    the Warden recomputes the nonce binding.
+ *  - AKX (evidence.enclaveKey present): the attestation bundle is forwarded
+ *    VERBATIM plus `expected_report_data = base64(report_data_for(epoch, pk_e))`
+ *    so the Warden can match `report_data` to the epoch key (mirror of the
+ *    Python `make_warden_verifier`, temenos-vm PR #16). No nonce: the epoch
+ *    attestation does not bind a client nonce.
+ */
+async function buildVerifyRequestBody(
+  registrationId: string,
+  evidence: AttestationEvidence,
+): Promise<Record<string, unknown>> {
+  if (evidence.enclaveKey) {
+    const { epoch, epochPublic, rawAttestation } = evidence.enclaveKey;
+    return {
+      dapp_id: registrationId,
+      tee_attestation: rawAttestation,
+      payload: {},
+      expected_report_data: bytesToBase64(await reportDataFor(epoch, epochPublic)),
+    };
+  }
+  return {
+    dapp_id: registrationId,
+    tee_attestation: reconstructTeeAttestation(evidence),
+    nonce: evidence.nonce,
+    payload: {},
+  };
 }
 
 /**
@@ -117,13 +139,13 @@ function reconstructTeeAttestation(evidence: AttestationEvidence): Record<string
     attestation: {
       mode: 'raw_sev_snp',
       evidence: {
-        report: toBase64(snpResponse.report),
+        report: bytesToBase64(snpResponse.report),
         vcek: snpResponse.vcek,
-        runtime_data: toBase64(snpResponse.runtimeData),
+        runtime_data: bytesToBase64(snpResponse.runtimeData),
       },
     },
-    msg: toBase64(tpmQuote.message),
-    sig: toBase64(tpmQuote.signature),
-    pcr: toBase64(tpmQuote.pcr),
+    msg: bytesToBase64(tpmQuote.message),
+    sig: bytesToBase64(tpmQuote.signature),
+    pcr: bytesToBase64(tpmQuote.pcr),
   };
 }

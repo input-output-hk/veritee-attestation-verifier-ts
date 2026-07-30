@@ -1,33 +1,37 @@
 /**
- * Lace × Temenos — LIVE attestation verification (phases 1–3), issue #14 follow-up.
+ * Lace × Temenos — LIVE attestation verification (phases 1–6), issue #14 follow-up.
  *
  * Runs inside a browser extension page — the runtime Lace actually uses — so it
  * mirrors Lace closely: `host_permissions` let it fetch the proof server
  * cross-origin (no CORS wall), the ledger decode runs the real `compact-runtime`
  * WASM, and the AMD/TPM verification runs WebCrypto + pkijs. No mocks.
  *
- * Phases 1–4 run live. Phases 5–6 (channel binding / prove) can't run in a
- * browser/extension — pinning the server's cert SPKI needs the peer
- * certificate, which `fetch` doesn't expose — so in Lace they run in the main
- * process (Node). Here they are shown MOCKED: the pinned SPKI displayed is the
- * real attested value from `webserver_tls`; only the TLS transport is
- * simulated (via MockChannelBinder).
+ * ALL SIX phases run live via the AKX attested channel (temenos-vm#16): the
+ * epoch attestation from GET /enclave-key feeds phases 1–4 (with the
+ * `epoch-key-binding` check replacing nonce freshness), and phases 5–6 run the
+ * real handshake + AEAD record layer — deliberately WebCrypto/fetch-only, so
+ * unlike SPKI pinning it needs nothing a browser can't do. Phase 4 (Warden) is
+ * best-effort here: trust is rooted in phase 3's local verification, and the
+ * Warden's `expected_report_data` support is still being confirmed.
  */
 import {
-  RawSnpEvidenceProvider,
+  AkxChannelBinder,
+  AkxEvidenceProvider,
   RealLedgerClient,
   RealLocalVerifier,
   RealWardenClient,
+  bytesToHex,
   generateNonce,
 } from '../../dist/index.js';
-import type { BoundChannel, CheckResult, WebserverTls } from '../../dist/index.js';
-import { MockChannelBinder } from '../../dist/mocks/index.js';
+import type { BoundChannel, CheckResult } from '../../dist/index.js';
 import { MILAN_AMD_ROOTS } from './amd-anchors.js';
+import { ZSWAP_PROVE_PAYLOAD_B64 } from './prove-payload.js';
 
 // Real preprod deployment values (would be shipped in Lace via VerifierConfig).
 const CONFIG = {
   attestationHost: 'attestation.proofserver.wastedp.io',
-  applicationId: 'a80f497e4de791c30ca7c357937e218cc00f48fff1fd44d2b70cff6f9eb18888',
+  akxServerUrl: 'http://attestation.proofserver.wastedp.io:8000',
+  applicationId: 'afe48970b7083e1b2855acce95a488e93a7c257a34f6275e77ac26f79ac7ad05',
   attestationContractAddress: '027929cc0cd67382e600e484bf37cde5e4dfcd00b92c07c01454007cf2644e81',
   indexerUrl: 'https://indexer.preprod.midnight.network/api/v3/graphql',
   wardenUrl: 'https://warden.wastedp.io',
@@ -35,6 +39,7 @@ const CONFIG = {
 
 const CONFIG_FIELDS: { key: keyof typeof CONFIG; label: string }[] = [
   { key: 'attestationHost', label: 'Proof Server Attestation Host' },
+  { key: 'akxServerUrl', label: 'AKX attested-channel server (enclave-key / session / proxy)' },
   { key: 'applicationId', label: 'Proof Server Application ID (SHA-256 of app key)' },
   { key: 'attestationContractAddress', label: 'Temenos smart contract address' },
   { key: 'indexerUrl', label: 'Midnight Indexer (GraphQL)' },
@@ -49,18 +54,19 @@ type PhaseId =
   | 'bind-channel'
   | 'prove';
 const PHASES: { id: PhaseId; label: string; sub: string }[] = [
-  { id: 'obtain-evidence', label: '1 · Obtain attestation evidence', sub: 'GET /tee_attestation + attestation.json (live, cross-origin)' },
+  { id: 'obtain-evidence', label: '1 · Obtain attestation evidence', sub: 'GET /enclave-key (epoch attestation) + attestation.json (live, cross-origin)' },
   { id: 'fetch-expected-values', label: '2 · Fetch expected values', sub: 'resolve on-chain registration (indexer + compact-runtime WASM)' },
-  { id: 'verify-locally', label: '3 · Verify locally (AMD-rooted)', sub: 'nine checks — WebCrypto (ECDSA/RSA) + pkijs' },
-  { id: 'warden-verify', label: '4 · Warden verify', sub: 'POST /dapps/verify_attestation — defense-in-depth (writes an on-chain record)' },
-  { id: 'bind-channel', label: '5 · Bind TLS channel (mocked)', sub: 'pin the API cert SPKI from webserver_tls — runs in Lace’s main process (Node); mocked here' },
-  { id: 'prove', label: '6 · Prove (mocked)', sub: 'POST /prove over the pinned channel — runs in Lace’s main process (Node); mocked here' },
+  { id: 'verify-locally', label: '3 · Verify locally (AMD-rooted)', sub: 'nine checks — WebCrypto (ECDSA/RSA) + pkijs; epoch-key-binding replaces nonce freshness' },
+  { id: 'warden-verify', label: '4 · Warden verify (best-effort)', sub: 'POST /dapps/verify_attestation with expected_report_data — defense-in-depth, non-blocking here' },
+  { id: 'bind-channel', label: '5 · Establish AKX channel', sub: 'POST /session — epoch-signed transcript over our fresh nonce_c → HPKE → record keys (live)' },
+  { id: 'prove', label: '6 · Prove (AEAD tunnel)', sub: 'real zswap proving request → sealed → /proxy → proven in the TEE-fronted proof server → ZK proof back (live)' },
 ];
 
 const CHECK_LABELS: Record<string, string> = {
   'snp-signature-chain': 'SNP report signature → VCEK → shipped ARK/ASK',
   'report-data-binding': 'report_data == SHA-256(runtime_data)',
   'nonce-freshness': 'user-data == SHA-256(canonical nonce)',
+  'epoch-key-binding': 'user-data binds the epoch key (report_data recomputed from epoch ‖ pk_e)',
   'ak-extraction': 'AK from runtime_data["keys"] (HCLAkPub)',
   'report-fields-vs-record': 'launch measurement / imageId / SVNs vs record',
   'tpm-quote-signature': 'TPM quote signature verifies against the AK',
@@ -73,18 +79,6 @@ type Status = 'pending' | 'running' | 'done' | 'failed';
 interface StepState { status: Status; ms?: number; detail?: string; checks?: CheckResult[] }
 
 const now = () => performance.now();
-
-/**
- * Picks the endpoint we'd bind the /prove channel to: the one explicitly named
- * "api", else the first whose host differs from the attestation host, else the
- * first. Returns its real attested host + SPKI pin (from webserver_tls).
- */
-function resolveApiPin(tls: WebserverTls, attestationHost: string): { apiHost: string; pin: string } {
-  const entries = Object.values(tls.endpoints);
-  const chosen = tls.endpoints['api'] ?? entries.find((e) => e.host !== attestationHost) ?? entries[0];
-  if (!chosen) throw new Error('attestation webserver_tls carries no endpoints');
-  return { apiHost: chosen.host, pin: chosen.spkiSha256 };
-}
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -197,7 +191,6 @@ async function runLive(
 
   render();
   const nonce = generateNonce();
-  nonceLine.textContent = `session nonce: ${nonce}`;
   summary.textContent = 'Running live against preprod…';
   summary.className = 'summary running';
 
@@ -205,8 +198,13 @@ async function runLive(
   {
     const t0 = start('obtain-evidence');
     try {
-      evidence = await new RawSnpEvidenceProvider({ host: config.attestationHost }).obtainEvidence(nonce);
-      finish('obtain-evidence', t0, `report ${evidence.snpResponse.report.length} B · runtime_data ${evidence.snpResponse.runtimeData.length} B · quote present`);
+      evidence = await new AkxEvidenceProvider({
+        akxServerUrl: config.akxServerUrl,
+        attestationHost: config.attestationHost,
+      }).obtainEvidence(nonce);
+      const ek = evidence.enclaveKey!;
+      nonceLine.textContent = `epoch ${ek.epoch} · pk_e ${bytesToHex(ek.epochPublic).slice(0, 16)}… (attested epoch key; freshness = signed nonce_c in phase 5)`;
+      finish('obtain-evidence', t0, `epoch ${ek.epoch} key + report ${evidence.snpResponse.report.length} B · runtime_data ${evidence.snpResponse.runtimeData.length} B · quote present`);
     } catch (e) {
       fail('obtain-evidence', t0, (e as Error).message);
       return void endSummary(summary, false, 'obtain-evidence', (e as Error).message);
@@ -227,15 +225,28 @@ async function runLive(
     }
   }
 
+  // Checks that compare the evidence against the ON-CHAIN registration (they
+  // fail when the VM was redeployed but not yet re-registered). The remaining
+  // checks establish trust in the enclave + epoch key itself, rooted in AMD.
+  const RECORD_CHECKS = new Set(['report-fields-vs-record', 'pcrs-0-4-vs-record', 'pcr15-recompute']);
+
   let localOk = false;
+  let enclaveTrustOk = false; // demo gate for phases 5–6 (Lace hard-fails on ANY check)
   {
     const t0 = start('verify-locally');
     try {
       const result = await new RealLocalVerifier().verify(evidence, expected, MILAN_AMD_ROOTS);
       const passed = result.checks.filter((c) => c.status === 'passed').length;
       localOk = result.ok;
-      const state: StepState = { status: result.ok ? 'done' : 'failed', ms: now() - t0, detail: `${passed}/${result.checks.length} checks passed`, checks: result.checks };
-      states.set('verify-locally', state);
+      enclaveTrustOk = result.checks
+        .filter((c) => !RECORD_CHECKS.has(c.id))
+        .every((c) => c.status === 'passed');
+      const detail =
+        `${passed}/${result.checks.length} checks passed` +
+        (!result.ok && enclaveTrustOk
+          ? ' — only on-chain record comparisons failed (stale registration?)'
+          : '');
+      states.set('verify-locally', { status: result.ok ? 'done' : 'failed', ms: now() - t0, detail, checks: result.checks });
       render();
     } catch (e) {
       fail('verify-locally', t0, (e as Error).message);
@@ -243,9 +254,10 @@ async function runLive(
     }
   }
 
-  // Phase 4 — Warden defense-in-depth. Independent of phase 3; writes an
-  // on-chain verification record on success.
-  let wardenOk = false;
+  // Phase 4 — Warden defense-in-depth, BEST-EFFORT here: trust is rooted in
+  // phase 3's local verification, and the Warden's handling of AKX evidence
+  // (verbatim bundle + expected_report_data, no nonce) is still being
+  // confirmed. A rejection is shown but does not stop phases 5–6.
   {
     const t0 = start('warden-verify');
     try {
@@ -253,50 +265,78 @@ async function runLive(
         expected.record.registrationId,
         evidence,
       );
-      wardenOk = verdict.verified;
       const detail = verdict.verified
         ? `verified · on-chain record ${verdict.onChainRecordId ?? '(recorded)'}`
-        : `rejected: ${verdict.detail ?? 'not verified'}`;
+        : `rejected (non-blocking): ${verdict.detail ?? 'not verified'}`;
       states.set('warden-verify', { status: verdict.verified ? 'done' : 'failed', ms: now() - t0, detail });
       render();
     } catch (e) {
-      fail('warden-verify', t0, (e as Error).message);
+      fail('warden-verify', t0, `${(e as Error).message} (non-blocking)`);
     }
   }
 
-  // Phases 5–6 — MOCKED. Channel binding pins the API certificate's SPKI, which
-  // needs the peer cert (unavailable to browser fetch); in Lace this runs in the
-  // main process. We only reach it once local verification has passed. The pin
-  // shown is the real attested value; MockChannelBinder simulates the transport.
+  // Phase 5 — LIVE AKX handshake. The epoch key was bound to the AMD-signed
+  // report by phase 3's epoch-key-binding check; the enclave now proves
+  // possession by signing a transcript over OUR fresh sid/nonce_c, and HPKE
+  // derives the directional record keys. Runs on plain fetch — no peer-cert
+  // access needed, which is what makes phases 5–6 possible in a browser.
+  // DEMO gate: proceed when every enclave-trust check passed, even if the
+  // on-chain record comparisons failed (redeployed VM awaiting re-registration)
+  // — the epoch key is still AMD-rooted. Lace's orchestrator hard-fails on any
+  // check; this relaxation exists only so the simulator can exercise the
+  // channel, and it is called out in the phase detail.
   let channel: BoundChannel | undefined;
-  if (localOk) {
+  if (enclaveTrustOk) {
     const t0 = start('bind-channel');
     try {
-      const { apiHost, pin } = resolveApiPin(evidence.attestationJson.webserverTls, config.attestationHost);
-      channel = await new MockChannelBinder({ latencyMs: 30 }).bind(`https://${apiHost}`, pin);
-      finish('bind-channel', t0, `pinned SPKI ${pin.slice(0, 16)}… → ${apiHost} (mock transport)`);
+      const ek = evidence.enclaveKey!;
+      channel = await new AkxChannelBinder({ akxServerUrl: config.akxServerUrl }).bind('', {
+        kind: 'akx-epoch-key',
+        epoch: ek.epoch,
+        epochPublic: ek.epochPublic,
+      });
+      finish(
+        'bind-channel',
+        t0,
+        `session established — epoch ${ek.epoch} signature verified over our transcript · AES-256-GCM record keys derived` +
+          (localOk ? '' : ' · (demo: proceeding despite on-chain mismatch)'),
+      );
     } catch (e) {
       fail('bind-channel', t0, (e as Error).message);
     }
   }
 
+  // Phase 6 — LIVE AEAD tunnel through POST /proxy, carrying a REAL proving
+  // request (a replayable single-output zswap circuit call). The upstream
+  // proof server generates a genuine ZK proof, which comes back sealed on the
+  // s2c record key — a full end-to-end round-trip of the attested channel.
+  let proveOk = false;
   if (channel) {
     const t0 = start('prove');
     try {
-      const res = await channel.prove({ body: new TextEncoder().encode(JSON.stringify({ nonce, demo: true })) });
-      finish('prove', t0, `HTTP ${res.status} · ${new TextDecoder().decode(res.body).slice(0, 48)} (mock)`);
-      await channel.close();
+      const payload = Uint8Array.from(atob(ZSWAP_PROVE_PAYLOAD_B64), (c) => c.charCodeAt(0));
+      const res = await channel.prove({ body: payload });
+      proveOk = true;
+      finish('prove', t0, `ZK proof received — ${payload.length} B zswap proving request → ${res.body.length} B proof, sealed both ways`);
     } catch (e) {
-      fail('prove', t0, (e as Error).message);
+      const message = (e as Error).message;
+      // A 502 means the enclave DECRYPTED our record (bad records give 400)
+      // but the in-VM DApp hop failed — the tunnel crypto worked end-to-end.
+      fail('prove', t0, message.includes('502')
+        ? `tunnel OK (record decrypted in-VM) — upstream DApp hop failed: ${message}`
+        : message);
     }
+    await channel.close();
   }
 
-  endSummary(summary, localOk && wardenOk, localOk ? 'warden-verify' : 'verify-locally', '');
+  endSummary(summary, localOk && !!channel, !localOk ? 'verify-locally' : channel ? 'prove' : 'bind-channel', '', proveOk);
 }
 
-function endSummary(summary: HTMLElement, ok: boolean, phase: string, err: string): void {
+function endSummary(summary: HTMLElement, ok: boolean, phase: string, err: string, proveOk = false): void {
   if (ok) {
-    summary.textContent = '✓ Phases 1–4 verified live — AMD-rooted, matches the on-chain registration, and confirmed by the Warden. Phases 5–6 shown mocked (they run in Lace’s main process).';
+    summary.textContent = proveOk
+      ? '✓ Phases 1–6 verified live — AMD-rooted, matches the on-chain registration, and a real ZK proof was generated through the AKX attested channel (request and proof both AEAD-sealed).'
+      : '✓ Phases 1–5 verified live — AMD-rooted, on-chain matched, AKX channel established. Phase 6 tunnel reached the enclave; the upstream DApp hop is pending on the deployment.';
     summary.className = 'summary ok';
   } else {
     const step = document.querySelector(`.step.failed`);

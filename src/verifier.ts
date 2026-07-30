@@ -11,7 +11,9 @@ import type { LocalVerifier } from './phases/localVerify.js';
 import type { WardenClient } from './phases/warden.js';
 import type { ChannelBinder } from './phases/channel.js';
 import type {
+  AttestationEvidence,
   BoundChannel,
+  ChannelBindingMaterial,
   HexString,
   PhaseEvent,
   PhaseListener,
@@ -148,10 +150,11 @@ export class AttestationVerifier {
       return verdict;
     });
 
-    // Phase 5 — bind the TLS channel to the PCR15-attested SPKI pin.
+    // Phase 5 — bind the channel to the attested material: the AKX epoch key
+    // when the evidence carries one, else the PCR15-attested SPKI pin.
     const channel = await run('bind-channel', () => {
-      const apiPin = this.#resolveApiSpkiPin(evidence.attestationJson.webserverTls);
-      return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, apiPin);
+      const material = this.#resolveBindingMaterial(evidence);
+      return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, material);
     });
 
     const report: VerificationReport = {
@@ -163,6 +166,26 @@ export class AttestationVerifier {
       establishedAt: Date.now(),
     };
     return { report, channel };
+  }
+
+  /**
+   * Resolves what phase 5 binds to. The epoch key (AKX flow) is only present
+   * on evidence that phases 3–4 verified — its attestation binding is the
+   * `epoch-key-binding` local check — so handing it to the channel binder
+   * extends the same chain of trust, not a new one.
+   */
+  #resolveBindingMaterial(evidence: AttestationEvidence): ChannelBindingMaterial {
+    if (evidence.enclaveKey) {
+      return {
+        kind: 'akx-epoch-key',
+        epoch: evidence.enclaveKey.epoch,
+        epochPublic: evidence.enclaveKey.epochPublic,
+      };
+    }
+    return {
+      kind: 'spki-pin',
+      spkiSha256: this.#resolveApiSpkiPin(evidence.attestationJson.webserverTls),
+    };
   }
 
   /**
