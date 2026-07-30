@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   AkxChannelBinder,
   AkxEvidenceProvider,
-  ChannelBindingError,
   generateNonce,
   verifyEpochKeyBinding,
   verifyReportDataBinding,
@@ -83,17 +84,29 @@ describe.skipIf(!LIVE_URL)('AKX live deployment smoke test', () => {
       epochPublic: ev.enclaveKey!.epochPublic,
     });
     expect(await channel.isUsable()).toBe(true);
+    await channel.close();
+  });
 
-    // Record-layer smoke: one opaque record through /proxy. The upstream DApp
-    // may reject the payload (502 → session drop) — both outcomes exercise the
-    // record layer; only a crash or a hang is a failure.
-    try {
-      const res = await channel.prove({ body: new TextEncoder().encode('{}') });
-      console.log(`live /proxy round-trip OK — ${res.body.length} plaintext bytes from upstream`);
-    } catch (e) {
-      expect(e).toBeInstanceOf(ChannelBindingError);
-      console.log(`live /proxy: upstream rejected (expected for a dummy payload): ${(e as Error).message}`);
-    }
+  it('generates a real ZK proof through the attested tunnel', OPTS, async () => {
+    // A replayable zswap-output proving request (see extension/src/prove-payload.ts
+    // for how it was generated). The prover is stateless, so it always yields a
+    // fresh ~4.9 kB proof — exercising both AEAD directions against the live
+    // enclave + proof server. If this starts failing with 502 after a proof-
+    // server upgrade, regenerate the fixture (serialization era coupling).
+    const payload = new Uint8Array(
+      readFileSync(fileURLToPath(new URL('./fixtures/zswap-prove-payload.bin', import.meta.url))),
+    );
+    const ev = await evidence();
+    const binder = new AkxChannelBinder({ akxServerUrl: LIVE_URL! });
+    const channel = await binder.bind('https://unused.example', {
+      kind: 'akx-epoch-key',
+      epoch: ev.enclaveKey!.epoch,
+      epochPublic: ev.enclaveKey!.epochPublic,
+    });
+    const res = await channel.prove({ body: payload });
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBeGreaterThan(1000); // a real proof, not an error page
+    console.log(`live ZK proof through the tunnel: ${payload.length} B request → ${res.body.length} B proof`);
     await channel.close();
   });
 });

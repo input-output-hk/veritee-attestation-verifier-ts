@@ -25,6 +25,7 @@ import {
 } from '../../dist/index.js';
 import type { BoundChannel, CheckResult } from '../../dist/index.js';
 import { MILAN_AMD_ROOTS } from './amd-anchors.js';
+import { ZSWAP_PROVE_PAYLOAD_B64 } from './prove-payload.js';
 
 // Real preprod deployment values (would be shipped in Lace via VerifierConfig).
 const CONFIG = {
@@ -58,7 +59,7 @@ const PHASES: { id: PhaseId; label: string; sub: string }[] = [
   { id: 'verify-locally', label: '3 · Verify locally (AMD-rooted)', sub: 'nine checks — WebCrypto (ECDSA/RSA) + pkijs; epoch-key-binding replaces nonce freshness' },
   { id: 'warden-verify', label: '4 · Warden verify (best-effort)', sub: 'POST /dapps/verify_attestation with expected_report_data — defense-in-depth, non-blocking here' },
   { id: 'bind-channel', label: '5 · Establish AKX channel', sub: 'POST /session — epoch-signed transcript over our fresh nonce_c → HPKE → record keys (live)' },
-  { id: 'prove', label: '6 · Prove (AEAD tunnel)', sub: 'seal → POST /proxy → decrypt-and-forward in-VM → open response (live)' },
+  { id: 'prove', label: '6 · Prove (AEAD tunnel)', sub: 'real zswap proving request → sealed → /proxy → proven in the TEE-fronted proof server → ZK proof back (live)' },
 ];
 
 const CHECK_LABELS: Record<string, string> = {
@@ -305,14 +306,18 @@ async function runLive(
     }
   }
 
-  // Phase 6 — LIVE AEAD tunnel through POST /proxy.
+  // Phase 6 — LIVE AEAD tunnel through POST /proxy, carrying a REAL proving
+  // request (a replayable single-output zswap circuit call). The upstream
+  // proof server generates a genuine ZK proof, which comes back sealed on the
+  // s2c record key — a full end-to-end round-trip of the attested channel.
   let proveOk = false;
   if (channel) {
     const t0 = start('prove');
     try {
-      const res = await channel.prove({ body: new TextEncoder().encode(JSON.stringify({ nonce, demo: true })) });
+      const payload = Uint8Array.from(atob(ZSWAP_PROVE_PAYLOAD_B64), (c) => c.charCodeAt(0));
+      const res = await channel.prove({ body: payload });
       proveOk = true;
-      finish('prove', t0, `record round-trip OK · ${res.body.length} B decrypted from upstream`);
+      finish('prove', t0, `ZK proof received — ${payload.length} B zswap proving request → ${res.body.length} B proof, sealed both ways`);
     } catch (e) {
       const message = (e as Error).message;
       // A 502 means the enclave DECRYPTED our record (bad records give 400)
@@ -330,7 +335,7 @@ async function runLive(
 function endSummary(summary: HTMLElement, ok: boolean, phase: string, err: string, proveOk = false): void {
   if (ok) {
     summary.textContent = proveOk
-      ? '✓ Phases 1–6 verified live — AMD-rooted, matches the on-chain registration, and the AKX attested channel tunneled a request end-to-end.'
+      ? '✓ Phases 1–6 verified live — AMD-rooted, matches the on-chain registration, and a real ZK proof was generated through the AKX attested channel (request and proof both AEAD-sealed).'
       : '✓ Phases 1–5 verified live — AMD-rooted, on-chain matched, AKX channel established. Phase 6 tunnel reached the enclave; the upstream DApp hop is pending on the deployment.';
     summary.className = 'summary ok';
   } else {
