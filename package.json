@@ -1,7 +1,7 @@
 {
   "name": "@midnight-ntwrk/temenos-attestation-verifier",
   "version": "0.0.1",
-  "description": "Attestation verification flow for the Midnight proof server running in a Temenos TEE (Azure SEV-SNP CVM). Interfaces + mocked phases for Lace integration.",
+  "description": "Attestation verification flow for the Midnight proof server running in a Temenos TEE (Azure SEV-SNP CVM). Real six-phase pipeline — local AMD-rooted verification plus SPKI-pinned or AKX attested channels — with mocks for Lace integration.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
