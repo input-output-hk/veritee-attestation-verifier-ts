@@ -224,15 +224,28 @@ async function runLive(
     }
   }
 
+  // Checks that compare the evidence against the ON-CHAIN registration (they
+  // fail when the VM was redeployed but not yet re-registered). The remaining
+  // checks establish trust in the enclave + epoch key itself, rooted in AMD.
+  const RECORD_CHECKS = new Set(['report-fields-vs-record', 'pcrs-0-4-vs-record', 'pcr15-recompute']);
+
   let localOk = false;
+  let enclaveTrustOk = false; // demo gate for phases 5–6 (Lace hard-fails on ANY check)
   {
     const t0 = start('verify-locally');
     try {
       const result = await new RealLocalVerifier().verify(evidence, expected, MILAN_AMD_ROOTS);
       const passed = result.checks.filter((c) => c.status === 'passed').length;
       localOk = result.ok;
-      const state: StepState = { status: result.ok ? 'done' : 'failed', ms: now() - t0, detail: `${passed}/${result.checks.length} checks passed`, checks: result.checks };
-      states.set('verify-locally', state);
+      enclaveTrustOk = result.checks
+        .filter((c) => !RECORD_CHECKS.has(c.id))
+        .every((c) => c.status === 'passed');
+      const detail =
+        `${passed}/${result.checks.length} checks passed` +
+        (!result.ok && enclaveTrustOk
+          ? ' — only on-chain record comparisons failed (stale registration?)'
+          : '');
+      states.set('verify-locally', { status: result.ok ? 'done' : 'failed', ms: now() - t0, detail, checks: result.checks });
       render();
     } catch (e) {
       fail('verify-locally', t0, (e as Error).message);
@@ -266,8 +279,13 @@ async function runLive(
   // possession by signing a transcript over OUR fresh sid/nonce_c, and HPKE
   // derives the directional record keys. Runs on plain fetch — no peer-cert
   // access needed, which is what makes phases 5–6 possible in a browser.
+  // DEMO gate: proceed when every enclave-trust check passed, even if the
+  // on-chain record comparisons failed (redeployed VM awaiting re-registration)
+  // — the epoch key is still AMD-rooted. Lace's orchestrator hard-fails on any
+  // check; this relaxation exists only so the simulator can exercise the
+  // channel, and it is called out in the phase detail.
   let channel: BoundChannel | undefined;
-  if (localOk) {
+  if (enclaveTrustOk) {
     const t0 = start('bind-channel');
     try {
       const ek = evidence.enclaveKey!;
@@ -276,7 +294,12 @@ async function runLive(
         epoch: ek.epoch,
         epochPublic: ek.epochPublic,
       });
-      finish('bind-channel', t0, `session established — epoch ${ek.epoch} signature verified over our transcript · AES-256-GCM record keys derived`);
+      finish(
+        'bind-channel',
+        t0,
+        `session established — epoch ${ek.epoch} signature verified over our transcript · AES-256-GCM record keys derived` +
+          (localOk ? '' : ' · (demo: proceeding despite on-chain mismatch)'),
+      );
     } catch (e) {
       fail('bind-channel', t0, (e as Error).message);
     }
