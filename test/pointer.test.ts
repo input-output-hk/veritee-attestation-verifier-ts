@@ -73,6 +73,14 @@ function fakeIndexer(states: Record<string, string | null>, calls: string[] = []
   }) as typeof fetch;
 }
 
+describe('GraphQlContractStateSource', () => {
+  it('rejects a plain-http indexer URL at construction', () => {
+    expect(
+      () => new GraphQlContractStateSource({ indexerUrl: 'http://indexer.test/graphql', fetchImpl: fakeIndexer({}) }),
+    ).toThrow(/indexerUrl must be an https: URL/);
+  });
+});
+
 describe('GraphQlContractStateSource.readPointer', () => {
   it('decodes the pointer at the given address', async () => {
     const calls: string[] = [];

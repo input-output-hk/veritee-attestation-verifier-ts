@@ -22,7 +22,7 @@ import {
  *  - the live epoch signature verifying over a real handshake transcript.
  *
  * Enable with:
- *   AKX_LIVE_URL=http://attestation.<domain>:8000 npm test
+ *   AKX_LIVE_URL=https://attestation.<domain>/tee_attestation npm test
  * (attestation.json host defaults to the AKX hostname over https.)
  */
 

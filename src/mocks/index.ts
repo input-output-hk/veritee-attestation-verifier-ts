@@ -152,7 +152,8 @@ export class MockWardenClient implements WardenClient {
     }
     return {
       verified: true,
-      onChainRecordId: 'mock-verification-record-0001',
+      recordingJobId: 'mock-recording-job-0001',
+      callId: 'mock-call-0001',
       detail: 'mock: warden accepted',
     };
   }

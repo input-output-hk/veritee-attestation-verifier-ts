@@ -1,4 +1,5 @@
 import { ChannelBindingError } from '../../errors.js';
+import { requireHttpsUrl } from '../../url.js';
 import { base64ToBytes, bytesToBase64 } from '../../pcr15.js';
 import {
   AkxRecordError,
@@ -54,13 +55,20 @@ import type { ChannelBinder } from '../channel.js';
 export interface AkxChannelBinderOptions {
   /**
    * Base URL of the AKX endpoints (`/session`, `/session/complete`, `/proxy`),
-   * e.g. "http://<host>:8000".
+   * HTTPS only, e.g. "https://attestation.<domain>/tee_attestation" (the Caddy
+   * route fronting the attestation server on temenos-vm `main`). `http:` is
+   * rejected at construction.
    */
   akxServerUrl: string;
   /** Fetch implementation. Defaults to a bound `globalThis.fetch`. */
   fetchImpl?: typeof fetch;
   /** Per-request timeout in ms. Default 30000. */
   requestTimeoutMs?: number;
+  /**
+   * TEST ONLY: accept `http:` URLs (the Rust `enclave_stub` interop test).
+   * Never derived from `VerifierConfig` — `fromConfig` cannot set it.
+   */
+  allowInsecureHttp?: boolean;
 }
 
 export class AkxChannelBinder implements ChannelBinder {
@@ -72,7 +80,9 @@ export class AkxChannelBinder implements ChannelBinder {
     if (!options.akxServerUrl) {
       throw new ChannelBindingError('AkxChannelBinder requires `akxServerUrl`');
     }
-    this.#baseUrl = options.akxServerUrl.replace(/\/+$/, '');
+    this.#baseUrl = requireHttpsUrl(options.akxServerUrl, 'akxServerUrl', 'bind-channel', {
+      allowInsecureHttp: options.allowInsecureHttp === true,
+    });
     const defaultFetch = globalThis.fetch;
     this.#fetch =
       options.fetchImpl ?? (defaultFetch ? defaultFetch.bind(globalThis) : defaultFetch);
@@ -82,7 +92,7 @@ export class AkxChannelBinder implements ChannelBinder {
   /** Constructs a binder from the shared {@link VerifierConfig}. */
   static fromConfig(
     config: Pick<VerifierConfig, 'akxServerUrl'>,
-    options: Omit<AkxChannelBinderOptions, 'akxServerUrl'> = {},
+    options: Omit<AkxChannelBinderOptions, 'akxServerUrl' | 'allowInsecureHttp'> = {},
   ): AkxChannelBinder {
     if (!config.akxServerUrl) {
       throw new ChannelBindingError('VerifierConfig.akxServerUrl is required for the AKX channel');

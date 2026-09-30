@@ -365,8 +365,14 @@ export interface LocalVerificationResult {
 /** Verdict from the Warden's POST /dapps/verify_attestation endpoint. */
 export interface WardenVerdict {
   verified: boolean;
-  /** Identifier of the on-chain verification record written by the call, if any. */
-  onChainRecordId?: string;
+  /**
+   * Id of the Warden job recording this decision as an off-chain verification
+   * record (anchored on-chain per batch); pollable at `/jobs/{id}`. Absent when
+   * the Warden returned no `verification_recording`.
+   */
+  recordingJobId?: string;
+  /** The Warden's `call_id` for this verification, if returned. */
+  callId?: string;
   detail?: string;
 }
 
@@ -481,9 +487,12 @@ export interface VerifierConfig {
   applicationId: HexString;
   /**
    * Base URL of the AKX attested-channel endpoints (`/enclave-key`,
-   * `/session`, `/session/complete`, `/proxy`) — the attestation server on
-   * `:8000` (temenos-vm PR #16). Consumed by `AkxEvidenceProvider` /
-   * `AkxChannelBinder`; leave unset for the SPKI-pin flow.
+   * `/session`, `/session/complete`, `/proxy`), **HTTPS only**. The Temenos VM
+   * exposes the attestation server solely through Caddy on 443 (plaintext
+   * `:8000` is firewalled); on temenos-vm `main` the route is
+   * `https://attestation.<domain>/tee_attestation`. Consumed by
+   * `AkxEvidenceProvider` / `AkxChannelBinder`, which reject `http:`; leave
+   * unset for the SPKI-pin flow.
    */
   akxServerUrl?: string;
   /**

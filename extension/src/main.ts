@@ -11,8 +11,8 @@
  * `epoch-key-binding` check replacing nonce freshness), and phases 5–6 run the
  * real handshake + AEAD record layer — deliberately WebCrypto/fetch-only, so
  * unlike SPKI pinning it needs nothing a browser can't do. Phase 4 (Warden) is
- * best-effort here: trust is rooted in phase 3's local verification, and the
- * Warden's `expected_report_data` support is still being confirmed.
+ * best-effort here: trust is rooted in phase 3's local verification; for AKX
+ * evidence the Warden checks measurements only (it has no nonce to bind).
  */
 import {
   AkxChannelBinder,
@@ -30,7 +30,9 @@ import { ZSWAP_PROVE_PAYLOAD_B64 } from './prove-payload.js';
 // Real preprod deployment values (would be shipped in Lace via VerifierConfig).
 const CONFIG = {
   attestationHost: 'attestation.proofserver.wastedp.io',
-  akxServerUrl: 'http://attestation.proofserver.wastedp.io:8000',
+  // Caddy fronts the attestation server (:8000 inside the VM) on 443 under
+  // /tee_attestation; plaintext :8000 is firewalled on temenos-vm main.
+  akxServerUrl: 'https://attestation.proofserver.wastedp.io/tee_attestation',
   applicationId: 'afe48970b7083e1b2855acce95a488e93a7c257a34f6275e77ac26f79ac7ad05',
   pointerContractAddress: 'a58974f1cacda177edfea3bdc76c1cd48d5e3107b9a543b9d65cee6b454c9122',
   indexerUrl: 'https://indexer.preprod.midnight.network/api/v3/graphql',
@@ -57,7 +59,7 @@ const PHASES: { id: PhaseId; label: string; sub: string }[] = [
   { id: 'obtain-evidence', label: '1 · Obtain attestation evidence', sub: 'GET /enclave-key (epoch attestation) + attestation.json (live, cross-origin)' },
   { id: 'fetch-expected-values', label: '2 · Fetch expected values', sub: 'resolve on-chain registration (indexer + compact-runtime WASM)' },
   { id: 'verify-locally', label: '3 · Verify locally (AMD-rooted)', sub: 'nine checks — WebCrypto (ECDSA/RSA) + pkijs; epoch-key-binding replaces nonce freshness' },
-  { id: 'warden-verify', label: '4 · Warden verify (best-effort)', sub: 'POST /dapps/verify_attestation with expected_report_data — defense-in-depth, non-blocking here' },
+  { id: 'warden-verify', label: '4 · Warden verify (best-effort)', sub: 'POST /dapps/verify_attestation (verbatim bundle, measurements only) — defense-in-depth, non-blocking here' },
   { id: 'bind-channel', label: '5 · Establish AKX channel', sub: 'POST /session — epoch-signed transcript over our fresh nonce_c → HPKE → record keys (live)' },
   { id: 'prove', label: '6 · Prove (AEAD tunnel)', sub: 'real zswap proving request → sealed → /proxy → proven in the TEE-fronted proof server → ZK proof back (live)' },
 ];
@@ -256,9 +258,9 @@ async function runLive(
   }
 
   // Phase 4 — Warden defense-in-depth, BEST-EFFORT here: trust is rooted in
-  // phase 3's local verification, and the Warden's handling of AKX evidence
-  // (verbatim bundle + expected_report_data, no nonce) is still being
-  // confirmed. A rejection is shown but does not stop phases 5–6.
+  // phase 3's local verification; the Warden checks the verbatim AKX bundle's
+  // measurements only (no nonce to bind). A rejection is shown but does not
+  // stop phases 5–6.
   {
     const t0 = start('warden-verify');
     try {
@@ -267,7 +269,7 @@ async function runLive(
         evidence,
       );
       const detail = verdict.verified
-        ? `verified · on-chain record ${verdict.onChainRecordId ?? '(recorded)'}`
+        ? `verified · call ${verdict.callId ?? '?'} · recording job ${verdict.recordingJobId ?? '(none)'}`
         : `rejected (non-blocking): ${verdict.detail ?? 'not verified'}`;
       states.set('warden-verify', { status: verdict.verified ? 'done' : 'failed', ms: now() - t0, detail });
       render();

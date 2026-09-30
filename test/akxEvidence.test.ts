@@ -7,7 +7,6 @@ import {
   RealWardenClient,
   bytesToBase64,
 } from '../src/index.js';
-import { reportDataFor } from '../src/akx/index.js';
 
 const readFixture = (name: string) =>
   readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)));
@@ -50,7 +49,7 @@ function stubFetch(
 
 const provider = (impl: typeof fetch) =>
   new AkxEvidenceProvider({
-    akxServerUrl: 'http://enclave.mock:8000',
+    akxServerUrl: 'https://enclave.mock/tee_attestation',
     attestationHost: 'attestation.mock',
     fetchImpl: impl,
   });
@@ -60,7 +59,7 @@ describe('AkxEvidenceProvider', () => {
     const { impl, calls } = stubFetch();
     const evidence = await provider(impl).obtainEvidence(NONCE);
 
-    expect(calls.some((u) => u === 'http://enclave.mock:8000/enclave-key')).toBe(true);
+    expect(calls.some((u) => u === 'https://enclave.mock/tee_attestation/enclave-key')).toBe(true);
     expect(calls.some((u) => u === 'https://attestation.mock/attestation.json')).toBe(true);
 
     // The epoch key travels with the evidence, and the inner ResponseStruct is
@@ -128,6 +127,22 @@ describe('AkxEvidenceProvider', () => {
     expect((error as AttestationVerificationError).phase).toBe('obtain-evidence');
   });
 
+  it('rejects a plain-http AKX server URL unless explicitly allowed (tests only)', () => {
+    const { impl } = stubFetch();
+    expect(
+      () => new AkxEvidenceProvider({ akxServerUrl: 'http://enclave.mock:8000', attestationHost: 'attestation.mock', fetchImpl: impl }),
+    ).toThrow(/akxServerUrl must be an https: URL/);
+    expect(
+      () => new AkxEvidenceProvider({ akxServerUrl: 'https://enclave.mock', attestationHost: 'attestation.mock', attestationJsonUrl: 'http://attestation.mock/attestation.json', fetchImpl: impl }),
+    ).toThrow(/attestationJsonUrl must be an https: URL/);
+    expect(
+      () => new AkxEvidenceProvider({ akxServerUrl: 'not a url', attestationHost: 'attestation.mock', fetchImpl: impl }),
+    ).toThrow(/akxServerUrl is not a valid URL/);
+    expect(
+      () => new AkxEvidenceProvider({ akxServerUrl: 'http://127.0.0.1:8000', attestationHost: 'attestation.mock', fetchImpl: impl, allowInsecureHttp: true }),
+    ).not.toThrow();
+  });
+
   it('fromConfig requires akxServerUrl', () => {
     expect(() =>
       AkxEvidenceProvider.fromConfig({ attestationHost: 'attestation.mock' } as never),
@@ -136,7 +151,7 @@ describe('AkxEvidenceProvider', () => {
 });
 
 describe('RealWardenClient (AKX evidence)', () => {
-  it('forwards the verbatim bundle with expected_report_data and no nonce', async () => {
+  it('forwards the verbatim bundle with no nonce and no extra fields', async () => {
     const { impl } = stubFetch();
     const evidence = await provider(impl).obtainEvidence(NONCE);
 
@@ -155,7 +170,8 @@ describe('RealWardenClient (AKX evidence)', () => {
     expect(JSON.stringify(sent.tee_attestation)).toBe(
       JSON.stringify(JSON.parse(new TextDecoder().decode(TEE_ATTESTATION_BYTES))),
     );
-    expect(sent.expected_report_data).toBe(bytesToBase64(await reportDataFor(EPOCH, EPOCH_PUBLIC)));
+    // Exactly the Warden's VerifyAttestationRequest — nothing it would drop.
+    expect(Object.keys(sent).sort()).toEqual(['dapp_id', 'payload', 'tee_attestation']);
     expect(sent.nonce).toBeUndefined();
     expect(sent.payload).toEqual({});
     expect(sent.dapp_id).toBe('reg-1');

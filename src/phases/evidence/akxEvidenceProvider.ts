@@ -1,5 +1,6 @@
 import { AttestationVerificationError } from '../../errors.js';
 import { base64ToBytes } from '../../pcr15.js';
+import { requireHttpsUrl } from '../../url.js';
 import { EPOCH_PUBLIC_LENGTH } from '../../akx/index.js';
 import type { AttestationEvidence, HexString, VerifierConfig } from '../../types.js';
 import {
@@ -35,7 +36,12 @@ interface EnclaveKeyWireResponse {
 }
 
 export interface AkxEvidenceProviderOptions {
-  /** Base URL of the AKX attestation server, e.g. "http://<host>:8000". */
+  /**
+   * Base URL of the AKX endpoints, HTTPS only — the Temenos VM exposes the
+   * attestation server solely through Caddy on 443; on the current temenos-vm
+   * `main` that is the `/tee_attestation` route, e.g.
+   * "https://attestation.<domain>/tee_attestation". Plain `http:` is rejected.
+   */
   akxServerUrl: string;
   /**
    * The Temenos attestation host serving attestation.json, e.g.
@@ -50,6 +56,11 @@ export interface AkxEvidenceProviderOptions {
   fetchImpl?: typeof fetch;
   /** Per-request timeout in ms. Default 30000. */
   requestTimeoutMs?: number;
+  /**
+   * TEST ONLY: accept `http:` URLs (e.g. a local enclave stub). Never derived
+   * from `VerifierConfig` — `fromConfig` cannot set it.
+   */
+  allowInsecureHttp?: boolean;
 }
 
 /** Real {@link EvidenceProvider} for the AKX flow. */
@@ -72,10 +83,13 @@ export class AkxEvidenceProvider implements EvidenceProvider {
         'AkxEvidenceProvider requires `attestationHost` (or an `attestationJsonUrl` override)',
       );
     }
-    this.#enclaveKeyUrl =
-      options.enclaveKeyUrl ?? `${options.akxServerUrl.replace(/\/+$/, '')}/enclave-key`;
-    this.#attestationJsonUrl =
-      options.attestationJsonUrl ?? `https://${options.attestationHost}/attestation.json`;
+    const insecure = { allowInsecureHttp: options.allowInsecureHttp === true };
+    this.#enclaveKeyUrl = options.enclaveKeyUrl
+      ? requireHttpsUrl(options.enclaveKeyUrl, 'enclaveKeyUrl', 'obtain-evidence', insecure)
+      : `${requireHttpsUrl(options.akxServerUrl, 'akxServerUrl', 'obtain-evidence', insecure)}/enclave-key`;
+    this.#attestationJsonUrl = options.attestationJsonUrl
+      ? requireHttpsUrl(options.attestationJsonUrl, 'attestationJsonUrl', 'obtain-evidence', insecure)
+      : `https://${options.attestationHost}/attestation.json`;
     const defaultFetch = globalThis.fetch;
     this.#fetch =
       options.fetchImpl ?? (defaultFetch ? defaultFetch.bind(globalThis) : defaultFetch);
@@ -85,7 +99,7 @@ export class AkxEvidenceProvider implements EvidenceProvider {
   /** Constructs a provider from the shared {@link VerifierConfig}. */
   static fromConfig(
     config: Pick<VerifierConfig, 'akxServerUrl' | 'attestationHost'>,
-    options: Omit<AkxEvidenceProviderOptions, 'akxServerUrl' | 'attestationHost'> = {},
+    options: Omit<AkxEvidenceProviderOptions, 'akxServerUrl' | 'attestationHost' | 'allowInsecureHttp'> = {},
   ): AkxEvidenceProvider {
     if (!config.akxServerUrl) {
       throw new AttestationVerificationError(

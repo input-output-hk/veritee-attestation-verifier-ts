@@ -53,7 +53,8 @@ describe('RealWardenClient', () => {
 
     const verdict = await client.verifyAttestation(REG_ID, evidence());
     expect(verdict.verified).toBe(true);
-    expect(verdict.onChainRecordId).toBe('job-1');
+    expect(verdict.recordingJobId).toBe('job-1');
+    expect(verdict.callId).toBe('c1');
 
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe('https://warden.mock/dapps/verify_attestation');
@@ -66,11 +67,22 @@ describe('RealWardenClient', () => {
     expect(sent.tee_attestation.attestation.evidence.vcek).toContain('BEGIN CERTIFICATE');
   });
 
-  it('falls back to call_id when no recording job id is present', async () => {
+  it('rejects a plain-http Warden URL at construction', () => {
+    const { impl } = stubFetch({ ok: true, status: 202, body: { verified: true } });
+    expect(() => new RealWardenClient({ wardenUrl: 'http://warden.mock', fetchImpl: impl })).toThrow(
+      /wardenUrl must be an https: URL/,
+    );
+    expect(() => RealWardenClient.fromConfig({ wardenUrl: 'http://warden.cfg' }, { fetchImpl: impl })).toThrow(
+      /wardenUrl must be an https: URL/,
+    );
+  });
+
+  it('exposes call_id without a recording job id, and no job id is invented', async () => {
     const { impl } = stubFetch({ ok: true, status: 202, body: { verified: true, call_id: 'c9' } });
     const client = new RealWardenClient({ wardenUrl: 'https://warden.mock', fetchImpl: impl });
     const verdict = await client.verifyAttestation(REG_ID, evidence());
-    expect(verdict.onChainRecordId).toBe('c9');
+    expect(verdict.recordingJobId).toBeUndefined();
+    expect(verdict.callId).toBe('c9');
   });
 
   it('reports not-verified on a 400 rejection (with detail)', async () => {

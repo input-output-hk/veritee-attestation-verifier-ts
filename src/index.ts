@@ -17,6 +17,7 @@
 
 export * from './types.js';
 export * from './errors.js';
+export { requireHttpsUrl } from './url.js';
 export {
   AttestationVerifier,
   type VerifierDependencies,

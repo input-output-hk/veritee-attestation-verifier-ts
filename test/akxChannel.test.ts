@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AkxChannelBinder, ChannelBindingError, type ChannelBindingMaterial } from '../src/index.js';
 import { FakeEnclave, UPSTREAM_MARKER } from './helpers/akx.js';
 
-const SERVER = 'http://enclave.mock:8000';
+const SERVER = 'https://enclave.mock';
 const API_URL = 'https://api.unused.example';
 
 async function setup() {

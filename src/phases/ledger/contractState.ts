@@ -1,6 +1,7 @@
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { AttestationVerificationError } from '../../errors.js';
 import { bytesToHex, hexToBytes } from '../../pcr15.js';
+import { requireHttpsUrl } from '../../url.js';
 import { ledger as attestationLedger } from '../../vendor/attestation/contract.js';
 import type { DecodedLedger } from './decode.js';
 import { decodePointerFromStateHex, type PointerState } from './pointer.js';
@@ -99,7 +100,7 @@ export class GraphQlContractStateSource implements ContractStateSource {
   readonly #fetch: typeof fetch;
 
   constructor(options: GraphQlContractStateSourceOptions) {
-    this.#indexerUrl = options.indexerUrl;
+    this.#indexerUrl = requireHttpsUrl(options.indexerUrl, 'indexerUrl', 'fetch-expected-values');
     const defaultFetch = globalThis.fetch;
     this.#fetch =
       options.fetchImpl ?? (defaultFetch ? defaultFetch.bind(globalThis) : defaultFetch);

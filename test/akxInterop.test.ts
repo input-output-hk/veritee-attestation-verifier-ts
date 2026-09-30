@@ -104,7 +104,7 @@ describe.skipIf(!stubAvailable)('TS ↔ Rust akx interop (enclave_stub)', () => 
   afterAll(() => stub?.close());
 
   const binder = () =>
-    new AkxChannelBinder({ akxServerUrl: 'http://stub.local:8000', fetchImpl: stub.fetch });
+    new AkxChannelBinder({ akxServerUrl: 'http://stub.local:8000', fetchImpl: stub.fetch, allowInsecureHttp: true });
   const material = () =>
     ({ kind: 'akx-epoch-key', epoch: stub.epoch, epochPublic: stub.epochPublic }) as const;
   const ascii = (s: string) => new TextEncoder().encode(s);
