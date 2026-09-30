@@ -164,10 +164,19 @@ export function buildFixtureMeasurementRecord(): MeasurementRecord {
   };
 }
 
+/** Pointer / ledger addresses the mock pipeline pretends to have resolved. */
+export const FIXTURE_POINTER_CONTRACT_ADDRESS = 'a5'.repeat(32);
+export const FIXTURE_LEDGER_CONTRACT_ADDRESS = 'b4'.repeat(32);
+
 export function buildFixtureExpectedValues(): ExpectedValues {
   return {
     record: buildFixtureMeasurementRecord(),
     revocation: { revoked: false },
+    ledger: {
+      pointerAddress: FIXTURE_POINTER_CONTRACT_ADDRESS,
+      ledgerAddress: FIXTURE_LEDGER_CONTRACT_ADDRESS,
+      pointerUpdateCount: 1,
+    },
   };
 }
 
@@ -177,7 +186,7 @@ export const FIXTURE_CONFIG: VerifierConfig = {
   proofServerApiUrl: 'https://api.mock.local',
   wardenUrl: 'https://warden.mock.local',
   applicationId: FIXTURE_APPLICATION_ID,
-  pointerContractAddress: 'a5'.repeat(32),
+  pointerContractAddress: FIXTURE_POINTER_CONTRACT_ADDRESS,
   indexerUrl: 'https://indexer.mock.local',
   amdRootCertificates: FIXTURE_AMD_ROOT_CERTIFICATES,
   wardenTlsCertificate: FIXTURE_WARDEN_TLS_CERTIFICATE,

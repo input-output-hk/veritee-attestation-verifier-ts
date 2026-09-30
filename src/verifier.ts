@@ -113,13 +113,24 @@ export class AttestationVerifier {
     );
 
     // Phase 2 — resolve the latest non-revoked registration for the application.
-    const expected = await run('fetch-expected-values', async () => {
-      const values = await this.#deps.ledgerClient.fetchExpectedValues(this.#config.applicationId);
-      if (values.revocation.revoked) {
-        throw new DappRevokedError(this.#config.applicationId, values.revocation.reason);
-      }
-      return values;
-    });
+    const expected = await run(
+      'fetch-expected-values',
+      async () => {
+        const values = await this.#deps.ledgerClient.fetchExpectedValues(this.#config.applicationId);
+        if (values.revocation.revoked) {
+          throw new DappRevokedError(this.#config.applicationId, values.revocation.reason);
+        }
+        return values;
+      },
+      // Name the registration and, when resolved through the pointer, the
+      // ledger contract it came from — so a checklist can show *which* chain
+      // state was trusted, not just that some state was.
+      (values) =>
+        `registration=${values.record.registrationId.slice(0, 16)}…` +
+        (values.ledger
+          ? ` ledger=${values.ledger.ledgerAddress.slice(0, 16)}… (pointer update #${values.ledger.pointerUpdateCount})`
+          : ''),
+    );
 
     // Phase 3 — local verification rooted in the shipped AMD certificates.
     // Each check settling is surfaced as a 'check' event so checklist UIs can

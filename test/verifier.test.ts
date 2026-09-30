@@ -34,6 +34,16 @@ describe('happy path (how Lace drives the flow)', () => {
     const completed = events.filter((e) => e.status === 'completed').map((e) => e.phase);
     expect(completed).toEqual(VERIFICATION_PHASES.slice(0, 5));
 
+    // Phase 2 names what was trusted: the registration and the ledger the
+    // pointer resolved to (so a checklist can show which chain state it used).
+    const phase2 = events.find((e) => e.phase === 'fetch-expected-values' && e.status === 'completed');
+    expect(phase2).toMatchObject({ detail: expect.stringMatching(/^registration=[0-9a-f]{16}… ledger=[0-9a-f]{16}… \(pointer update #1\)$/) });
+    expect(session.report.expected.ledger).toEqual({
+      pointerAddress: FIXTURE_CONFIG.pointerContractAddress,
+      ledgerAddress: 'b4'.repeat(32),
+      pointerUpdateCount: 1,
+    });
+
     // The report exposes the full local checklist for UI display.
     expect(session.report.localVerification.checks).toHaveLength(9);
     expect(session.report.localVerification.checks.every((c) => c.mocked)).toBe(true);
