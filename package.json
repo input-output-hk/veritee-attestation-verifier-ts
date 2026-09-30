@@ -1,8 +1,16 @@
 {
-  "name": "@midnight-ntwrk/temenos-attestation-verifier",
-  "version": "0.1.0",
+  "name": "@input-output-hk/temenos-attestation-verifier",
+  "version": "0.2.0",
   "description": "Attestation verification flow for the Midnight proof server running in a Temenos TEE (Azure SEV-SNP CVM). Real six-phase pipeline — local AMD-rooted verification plus SPKI-pinned or AKX attested channels — with mocks for Lace integration.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/input-output-hk/temenos-attestation-verifier-ts.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

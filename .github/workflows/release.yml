@@ -1,8 +1,13 @@
-# Tag-driven release: pushing a tag matching v* verifies the tree
-# (typecheck + tests), builds a fresh tarball via `npm pack` (whose `prepack`
-# rebuilds dist/ from scratch), and attaches it — with a SHA-256 checksum —
-# to a GitHub Release for that tag. The tarball committed into Lace
-# (`file:` dependency) gets its provenance from the tag + checksum here.
+# Tag-driven release. Pushing a tag `vX.Y.Z` (which must equal package.json's
+# version) verifies the tree (typecheck, undeclared-import check, tests),
+# builds a fresh tarball via `npm pack` (whose `prepack` rebuilds dist/ from
+# scratch), publishes it to GitHub Packages under @input-output-hk, signs a
+# build-provenance attestation for the tarball, and attaches tarball +
+# SHA-256 checksum to a GitHub Release for the tag.
+#
+# Consumers (Lace) install from the registry — see README "Installing". The
+# release tarball stays as an auditable artifact: its checksum and attestation
+# let anyone confirm what the registry serves is what this workflow built.
 name: release
 
 on:
@@ -11,6 +16,9 @@ on:
 
 permissions:
   contents: write
+  packages: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -21,12 +29,36 @@ jobs:
         with:
           node-version: 20
           cache: npm
+
+      - name: Tag must match package.json version
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          if [ "$v" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match package.json version $v" >&2
+            exit 1
+          fi
+
       - run: npm ci
       - run: npm run typecheck
       - run: npm run check:deps
       - run: npm test
       - run: npm pack
       - run: shasum -a 256 *.tgz > SHA256SUMS
+
+      - name: Attest build provenance for the tarball
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: '*.tgz'
+
+      - name: Publish to GitHub Packages (@input-output-hk scope)
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          # Scope-only registry mapping: dependencies keep resolving from npmjs.
+          printf '@input-output-hk:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
+          npm publish ./*.tgz
+          rm -f .npmrc
+
       - name: Create GitHub Release with the tarball
         env:
           GH_TOKEN: ${{ github.token }}

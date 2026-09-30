@@ -6,3 +6,4 @@ dist/
 extension/dist/
 
 .DS_Store
+.npmrc

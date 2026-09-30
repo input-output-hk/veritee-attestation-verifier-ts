@@ -59,8 +59,8 @@ Which flavor runs is decided per session by the orchestrator from the evidence
 ## Usage from Lace
 
 ```ts
-import { AttestationVerifier, type VerifierConfig } from '@midnight-ntwrk/temenos-attestation-verifier';
-import { createMockDependencies, FIXTURE_CONFIG } from '@midnight-ntwrk/temenos-attestation-verifier/mocks';
+import { AttestationVerifier, type VerifierConfig } from '@input-output-hk/temenos-attestation-verifier';
+import { createMockDependencies, FIXTURE_CONFIG } from '@input-output-hk/temenos-attestation-verifier/mocks';
 
 // Until real implementations land, wire the mocks (FIXTURE_CONFIG works as-is):
 const deps = createMockDependencies();
@@ -121,7 +121,7 @@ Everything is real; the mocks exist alongside for UI integration and failure inj
 ### Phase 1 — obtaining evidence (real)
 
 ```ts
-import { RawSnpEvidenceProvider } from '@midnight-ntwrk/temenos-attestation-verifier';
+import { RawSnpEvidenceProvider } from '@input-output-hk/temenos-attestation-verifier';
 
 const evidenceProvider = new RawSnpEvidenceProvider({
   host: 'attestation.proofserver.wastedp.io',
@@ -152,7 +152,7 @@ release the undici connection pool.
 ### Phase 2 — expected values from the ledger (real)
 
 ```ts
-import { RealLedgerClient } from '@midnight-ntwrk/temenos-attestation-verifier';
+import { RealLedgerClient } from '@input-output-hk/temenos-attestation-verifier';
 
 const ledgerClient = RealLedgerClient.fromConfig(config /* { indexerUrl, pointerContractAddress } */);
 const { record, revocation, ledger } = await ledgerClient.fetchExpectedValues(config.applicationId);
@@ -207,22 +207,34 @@ npm run demo      # build the self-contained Lace simulator → demo/index.html
 
 Layout: `src/types.ts` (domain types), `src/phases/*` (one interface per phase, with implementation notes), `src/akx/*` (AKX client crypto: transcript, epoch key, HPKE sender, record layer), `src/verifier.ts` (orchestrator + session), `src/pcr15.ts` (real PCR15 math), `src/mocks/*` (mock implementations + fixtures).
 
-### Distribution (Lace tarball)
+### Installing (GitHub Packages)
 
-Lace consumes this package as a committed `npm pack` tarball (`file:` dependency) until it is
-published to npm. `prepack` rebuilds `dist/` from scratch, so `npm pack` from a clean clone is
-reproducible. To cut a release: bump `version` in package.json, tag it `vX.Y.Z`, and push the tag —
-the `release` workflow verifies (typecheck + tests), packs, and attaches the tarball plus a
-SHA-256 checksum to a GitHub Release for that tag, giving the committed tarball provenance.
-API changes require a version bump + tag. The package declares `sideEffects: false`
-(nothing in `src/` — including the vendored contract bindings — is imported for a side effect),
-so consumers' bundlers can tree-shake it.
+Published as `@input-output-hk/temenos-attestation-verifier` to GitHub Packages by the tag-driven
+`release` workflow. Map the scope to that registry and authenticate with a token that has
+`read:packages` (in CI, `GITHUB_TOKEN`; locally, a fine-grained PAT):
 
-Two env-gated suites skip by default and run when pointed at their targets:
-`AKX_ENCLAVE_STUB=<temenos-vm>/server/akx/target/debug/examples/enclave_stub npm test`
-(TS↔Rust interop against the real `akx` crate) and
-`AKX_LIVE_URL=https://<attestation-host>/tee_attestation npm test` (live deployment smoke test, including a
-real ZK proof through the attested tunnel).
+```ini
+# .npmrc (dependencies keep resolving from npmjs; only this scope is redirected)
+@input-output-hk:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+```
+
+```sh
+npm install @input-output-hk/temenos-attestation-verifier@^0.2.0
+```
+
+**Swapping Lace off the tarball** (`third-party/midnight-ntwrk-temenos-attestation-verifier-0.1.0.tgz`,
+a `file:` dependency): add the two `.npmrc` lines above, replace the `file:` entry with the version
+range, delete `third-party/`, change imports from `@midnight-ntwrk/…` to `@input-output-hk/…`, and
+apply the 0.2.0 breaking changes in [`CHANGELOG.md`](CHANGELOG.md) (`pointerContractAddress`,
+`recordingJobId`, HTTPS-only URLs, `AMD_ROOT_CERTIFICATES`).
+
+**Releasing:** bump `version` in `package.json`, update `CHANGELOG.md`, commit, then
+`git tag vX.Y.Z && git push origin vX.Y.Z`. The workflow refuses a tag that does not match the
+version, runs typecheck + `check:deps` + tests, packs, publishes, signs a build-provenance
+attestation for the tarball (`gh attestation verify <tgz> --owner input-output-hk`), and attaches
+tarball + `SHA256SUMS` to a GitHub Release. `prepack` rebuilds `dist/` from scratch, so
+`npm pack` from a clean clone reproduces the published contents.
 
 ## Demo — Lace UI simulator
 

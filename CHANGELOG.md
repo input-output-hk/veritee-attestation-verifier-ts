@@ -1,0 +1,65 @@
+# Changelog
+
+## 0.2.0 — 2026-09-30
+
+First registry release: `@input-output-hk/temenos-attestation-verifier` on
+GitHub Packages (was the vendored `@midnight-ntwrk/…-0.1.0.tgz` tarball).
+Brings the verifier in line with the September 2026 state of
+temenos-smart-contracts, temenos-warden and temenos-vm. Tracking issues
+#21–#26.
+
+### Breaking
+
+- **Package renamed** to `@input-output-hk/temenos-attestation-verifier`
+  (GitHub Packages scopes to the owning org). Update imports and add the
+  scope mapping to `.npmrc` — see README "Installing".
+- **`VerifierConfig.attestationContractAddress` → `pointerContractAddress`.**
+  Phase 2 now resolves the attestation ledger through the pointer contract
+  (`current` cell) and fails closed if the pointer cannot be read or decoded.
+  Preprod pointer: `a58974f1cacda177edfea3bdc76c1cd48d5e3107b9a543b9d65cee6b454c9122`.
+  `RealLedgerClient` takes `pointerContractAddress`; `ContractStateSource`
+  gained `readPointer`. `ExpectedValues.ledger` reports the resolved
+  `LedgerSource`.
+- **`WardenVerdict.onChainRecordId` → `recordingJobId` + `callId`.**
+  Verifications are off-chain records anchored on-chain per batch; the Warden
+  returns the recording job, not a record id.
+- **HTTPS only.** `akxServerUrl`, `wardenUrl`, `indexerUrl`,
+  `proofServerApiUrl` and the derived `enclave-key` / `attestation.json` /
+  `reportUrl` endpoints must be `https:`; `attestationHost` / `host` must be a
+  bare hostname. Constructors throw (`requireHttpsUrl`, `requireHostname`).
+  The AKX base URL is now the Caddy-fronted route, e.g.
+  `https://attestation.<domain>/tee_attestation` (plaintext `:8000` is gone).
+- **AMD anchors must be self-signed roots.** `verifyVcekChain` rejects an
+  ASK or VCEK placed in `amdRootCertificates`. Ship `AMD_ROOT_CERTIFICATES`.
+- `MeasurementRecord.attestationUrl` / `tlsMode` now come from
+  `app_details` (empty on pre-migration entries); `AppDetails` gained
+  `attestationUrl`, `address`, `tlsMode`.
+
+### Added
+
+- `AMD_ARK_MILAN`, `AMD_ARK_GENOA`, `AMD_ROOT_CERTIFICATES`, `AMD_ARK_SHA256`
+  — KDS-sourced ARK anchors with provenance (`TRUST_ANCHORS.md`) and tests.
+- `decodePointerFromStateHex`, `PointerState`, `RealLedgerClient.resolveLedger()`,
+  vendored pointer bindings (`src/vendor/pointer`).
+- `requireHttpsUrl`, `requireHostname`.
+- Phase-2 completion events name the registration and resolved ledger.
+- `npm run check:deps` (undeclared-import gate, run on release).
+- `LEDGER_LIVE=1` gated live test: preprod pointer → ledger.
+
+### Fixed
+
+- Attestation contract bindings re-vendored for the migrated ledger layout
+  (`anchors` map, content-derived ids, `verifications` retired); the old
+  bindings failed to decode the live contract.
+- Revocation decode failures are verification failures, not "nothing revoked".
+- Application ids are validated (64-hex) before the ledger is consulted.
+- The AKX verify request no longer carries `expected_report_data`, a field the
+  Warden never had.
+- `asn1js` declared as a direct dependency.
+- Build script copied the vendor tree into a nested `dist/vendor/vendor` on a
+  second build.
+
+## 0.1.0 — 2026-07-30
+
+Vendored tarball for the Lace integration: compact-runtime 0.15, reproducible
+`npm pack`, per-check progress events.
