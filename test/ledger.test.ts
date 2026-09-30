@@ -13,7 +13,8 @@ import {
 } from '../src/index.js';
 import type { Attestation, Revocation } from '../src/vendor/attestation/contract.js';
 
-// Preprod attestation ledger named by the pointer contract's `current` cell.
+// Preprod pointer contract and the attestation ledger its `current` cell names.
+const POINTER = 'a58974f1cacda177edfea3bdc76c1cd48d5e3107b9a543b9d65cee6b454c9122';
 const CONTRACT = 'b49a06484fd5c286f821e77586006fbf8a5dfcd93991a0eb13b6a2f6d1aab18a';
 
 // ---------------------------------------------------------------------------
@@ -56,8 +57,15 @@ function fakeRevocation(registrationId: string, revokedAt: number): Revocation {
   return { version: 1n, registration_id: new Uint8Array(32), revoked_at: BigInt(revokedAt) };
 }
 
+/** A source whose pointer names CONTRACT and whose ledger is `ledger`. */
 function fakeSource(ledger: DecodedLedger): ContractStateSource {
-  return { readLedger: async () => ledger };
+  return {
+    readPointer: async () => ({ current: CONTRACT, updateCount: 1, history: [CONTRACT] }),
+    readLedger: async (address) => {
+      if (address !== CONTRACT) throw new Error(`unexpected ledger address ${address}`);
+      return ledger;
+    },
+  };
 }
 
 describe('RealLedgerClient selection', () => {
@@ -71,7 +79,7 @@ describe('RealLedgerClient selection', () => {
       ],
       revocations: [],
     };
-    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: fakeSource(ledger) });
+    const client = new RealLedgerClient({ pointerContractAddress: POINTER, stateSource: fakeSource(ledger) });
 
     const { record, revocation } = await client.fetchExpectedValues(APP_A);
     expect(revocation.revoked).toBe(false);
@@ -91,7 +99,7 @@ describe('RealLedgerClient selection', () => {
       ],
       revocations: [{ id: '02'.repeat(32), value: fakeRevocation('02'.repeat(32), 350) }],
     };
-    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: fakeSource(ledger) });
+    const client = new RealLedgerClient({ pointerContractAddress: POINTER, stateSource: fakeSource(ledger) });
 
     const { record, revocation } = await client.fetchExpectedValues(APP_A);
     expect(revocation.revoked).toBe(false);
@@ -104,7 +112,7 @@ describe('RealLedgerClient selection', () => {
       attestations: [{ id: '02'.repeat(32), value: fakeAttestation(APP_A, 300) }],
       revocations: [{ id: '02'.repeat(32), value: fakeRevocation('02'.repeat(32), 350) }],
     };
-    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: fakeSource(ledger) });
+    const client = new RealLedgerClient({ pointerContractAddress: POINTER, stateSource: fakeSource(ledger) });
 
     const { revocation } = await client.fetchExpectedValues(APP_A);
     expect(revocation.revoked).toBe(true);
@@ -114,9 +122,10 @@ describe('RealLedgerClient selection', () => {
   it('rejects an application id that is not 64-hex before touching the ledger', async () => {
     let reads = 0;
     const source: ContractStateSource = {
+      readPointer: async () => { reads++; return { current: CONTRACT, updateCount: 1, history: [CONTRACT] }; },
       readLedger: async () => { reads++; return { attestations: [], revocations: [] }; },
     };
-    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: source });
+    const client = new RealLedgerClient({ pointerContractAddress: POINTER, stateSource: source });
     for (const bad of ['', 'aa', APP_A + '00', APP_A.slice(0, 63) + 'g']) {
       await expect(client.fetchExpectedValues(bad)).rejects.toThrow(/64-hex/);
     }
@@ -134,7 +143,7 @@ describe('RealLedgerClient selection', () => {
       revocations: [],
     };
     expect(readApplicationId(ledger.attestations[0]!)).toBe('');
-    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: fakeSource(ledger) });
+    const client = new RealLedgerClient({ pointerContractAddress: POINTER, stateSource: fakeSource(ledger) });
     await expect(client.fetchExpectedValues('')).rejects.toThrow(/64-hex/);
     await expect(client.fetchExpectedValues('0'.repeat(64))).rejects.toThrow(NotRegisteredError);
   });
@@ -144,7 +153,7 @@ describe('RealLedgerClient selection', () => {
       attestations: [{ id: '04'.repeat(32), value: fakeAttestation(APP_B, 999) }],
       revocations: [],
     };
-    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: fakeSource(ledger) });
+    const client = new RealLedgerClient({ pointerContractAddress: POINTER, stateSource: fakeSource(ledger) });
     await expect(client.fetchExpectedValues(APP_A)).rejects.toThrow(NotRegisteredError);
   });
 });
@@ -196,7 +205,7 @@ describe('decodeLedgerFromStateHex (captured preprod state)', () => {
 
   it('resolves the latest non-revoked registration for the proof server', async () => {
     const ledger = decodeLedgerFromStateHex(stateHex);
-    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: fakeSource(ledger) });
+    const client = new RealLedgerClient({ pointerContractAddress: POINTER, stateSource: fakeSource(ledger) });
 
     const { record, revocation } = await client.fetchExpectedValues(PROOF_SERVER_APP_ID);
     expect(revocation.revoked).toBe(false);
@@ -226,7 +235,7 @@ describe('decodeLedgerFromStateHex (captured preprod state)', () => {
 
   it('skips a revoked middle registration and an older MAA-format one', async () => {
     const ledger = decodeLedgerFromStateHex(stateHex);
-    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: fakeSource(ledger) });
+    const client = new RealLedgerClient({ pointerContractAddress: POINTER, stateSource: fakeSource(ledger) });
 
     const { record, revocation } = await client.fetchExpectedValues(RECOVERY_APP_ID);
     expect(revocation.revoked).toBe(false);

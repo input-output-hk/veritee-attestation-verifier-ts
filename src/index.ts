@@ -48,6 +48,11 @@ export {
   type GraphQlContractStateSourceOptions,
 } from './phases/ledger/contractState.js';
 export {
+  CONTRACT_ADDRESS_RE,
+  decodePointerFromStateHex,
+  type PointerState,
+} from './phases/ledger/pointer.js';
+export {
   toMeasurementRecord,
   readApplicationId,
   extractPcrs,

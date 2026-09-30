@@ -3,12 +3,17 @@ import { AttestationVerificationError } from '../../errors.js';
 import { bytesToHex, hexToBytes } from '../../pcr15.js';
 import { ledger as attestationLedger } from '../../vendor/attestation/contract.js';
 import type { DecodedLedger } from './decode.js';
+import { decodePointerFromStateHex, type PointerState } from './pointer.js';
 
 /**
- * Reads the decoded attestation-contract ledger for a given contract address.
- * The seam that RealLedgerClient depends on — swap it for a fake in tests.
+ * Reads decoded contract state for phase 2 — the pointer contract (which names
+ * the ledger) and the attestation ledger itself. The seam that
+ * RealLedgerClient depends on — swap it for a fake in tests.
  */
 export interface ContractStateSource {
+  /** Decode the pointer contract at `pointerAddress` (fail-closed, see `decodePointerFromStateHex`). */
+  readPointer(pointerAddress: string): Promise<PointerState>;
+  /** Decode the attestation ledger contract at `contractAddress`. */
   readLedger(contractAddress: string): Promise<DecodedLedger>;
 }
 
@@ -100,13 +105,22 @@ export class GraphQlContractStateSource implements ContractStateSource {
       options.fetchImpl ?? (defaultFetch ? defaultFetch.bind(globalThis) : defaultFetch);
   }
 
+  async readPointer(pointerAddress: string): Promise<PointerState> {
+    return decodePointerFromStateHex(await this.#fetchStateHex(pointerAddress, 'pointer contract'));
+  }
+
   async readLedger(contractAddress: string): Promise<DecodedLedger> {
+    return decodeLedgerFromStateHex(await this.#fetchStateHex(contractAddress, 'contract'));
+  }
+
+  /** One `contractAction(address) { state }` query; `what` only labels errors. */
+  async #fetchStateHex(address: string, what: string): Promise<string> {
     let response: Response;
     try {
       response = await this.#fetch(this.#indexerUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ query: STATE_QUERY, variables: { address: contractAddress } }),
+        body: JSON.stringify({ query: STATE_QUERY, variables: { address } }),
       });
     } catch (cause) {
       throw new AttestationVerificationError(
@@ -142,10 +156,9 @@ export class GraphQlContractStateSource implements ContractStateSource {
     if (!stateHex) {
       throw new AttestationVerificationError(
         'fetch-expected-values',
-        `contract not found at address ${contractAddress}`,
+        `${what} not found at address ${address}`,
       );
     }
-
-    return decodeLedgerFromStateHex(stateHex);
+    return stateHex;
   }
 }

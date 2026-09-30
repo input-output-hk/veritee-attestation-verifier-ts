@@ -1,0 +1,8 @@
+{
+  "version": 3,
+  "file": "index.js",
+  "sourceRoot": "../../../src/",
+  "sources": ["pointer.compact", "compiler/standard-library.compact"],
+  "names": [],
+  "mappings": ";;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;EA4CA;;;;;;;;;;MAeA,AAAA,MAKC;;;;;cALqB,aAAsB;;;;;;;;;;;;;;;;;;yCAAtB,aAAsB;;;;;;;mEAAtB,aAAsB;;;OAK3C;;;;GAfA;EALD;;;;;UAAY,eAAiC;UAAE,iBAA0B;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;IAlBzE;;;;;;;;;yEAAiC;IAOjC;;;;;;;;;;yEAAgD;IAIhD;;;;;;;;;yEAAqC;IAKrC;;;;;;;;;yEAA+C;IAG7C;;;;;;;2HAAiB,eAAa;;yEAAzB;IACL;;;;;;;2HAAmB,iBAAe;;yEAA3B;UACP,KAAO;IAAP;;;;;;;;;;2HAAA,KAAO;;;2HAAoB,iBAAe;;;wEAAnC;UACP,KAAY;IAAZ;;;;;;;2HAAA,KAAY;;yEAAA;;;;;;;GACb;ECjDD,AAAA;;;;;;;;EDoDA,AAAA,eAEC;;;kEAD0B;;;;;;;;;;;uIAAK;;;GAC/B;EAKD,AAAA,SAKC,4BALqB,aAAsB;;IAE1C;;;;;;;2HAAmB,aAAW;;yEAAvB;UACP,KAAO,2BAAQ;;;;;;;;;;;+GAAY;IAA3B;;;;;;;;;;2HAAA,KAAO;;;2HAA+B,aAAW;;;wEAA1C;UACP,KAAY;;;;;6CAAI;;;;;;;;;;;kHAAY;;;IAA5B;;;;;;;2HAAA,KAAY;;yEAAA;;GACb;;;;;;;;;;;;;;;;;;;;;;;;IAtCD;qCAAA;;;;;;;;;;;0GAAiC;KAAA;IAOjC;;;;;uCAAA;;;;;;;;;;;;;;;;4GAAgD;;;;;;uCAAhD;;;;;;;;;;;;4GAAgD;;;;;;;;;;;;;;uCAAhD;;;;;;;;;;;;;;;4GAAgD;;;;;;;;;;;;;;uCAAhD;;;;;;;;;;;;;;;;;4GAAgD;;;;;;;;;KAAA;IAIhD;qCAAA;;;;;;;;;;;0GAAqC;KAAA;IAKrC;qCAAA;;;;;;;;;;;0GAA+C;KAAA;;;;;;;;;;"
+}

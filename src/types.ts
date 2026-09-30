@@ -271,9 +271,22 @@ export interface RevocationStatus {
   reason?: string;
 }
 
+/**
+ * Where phase 2's expected values came from: the baked pointer contract and
+ * the attestation ledger contract its `current` cell named at read time.
+ */
+export interface LedgerSource {
+  pointerAddress: HexString;
+  ledgerAddress: HexString;
+  /** The pointer's `update_count` — how many ledger addresses it has named so far. */
+  pointerUpdateCount: number;
+}
+
 export interface ExpectedValues {
   record: MeasurementRecord;
   revocation: RevocationStatus;
+  /** Set by `RealLedgerClient` (resolved through the pointer); absent from mocks. */
+  ledger?: LedgerSource;
 }
 
 // ---------------------------------------------------------------------------
@@ -473,9 +486,15 @@ export interface VerifierConfig {
    * `AkxChannelBinder`; leave unset for the SPKI-pin flow.
    */
   akxServerUrl?: string;
-  /** Attestation contract address (input for the LedgerClient). */
-  attestationContractAddress: string;
-  /** Indexer GraphQL endpoint used to query the attestation contract (LedgerClient). */
+  /**
+   * Pointer contract address (input for the LedgerClient) — the single baked
+   * on-chain constant. Phase 2 reads its `current` cell to find the attestation
+   * ledger contract, so a ledger redeploy needs no Lace release. Resolution is
+   * fail-closed: an unreadable pointer fails verification; nothing falls back
+   * to a baked ledger address.
+   */
+  pointerContractAddress: string;
+  /** Indexer GraphQL endpoint used to query the pointer and ledger contracts (LedgerClient). */
   indexerUrl: string;
   /** AMD KDS root certificates (ARK/ASK), shipped in the Lace binary. */
   amdRootCertificates: PemString[];

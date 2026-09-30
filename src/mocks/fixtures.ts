@@ -177,7 +177,7 @@ export const FIXTURE_CONFIG: VerifierConfig = {
   proofServerApiUrl: 'https://api.mock.local',
   wardenUrl: 'https://warden.mock.local',
   applicationId: FIXTURE_APPLICATION_ID,
-  attestationContractAddress: '0200mockattestationcontractaddress',
+  pointerContractAddress: 'a5'.repeat(32),
   indexerUrl: 'https://indexer.mock.local',
   amdRootCertificates: FIXTURE_AMD_ROOT_CERTIFICATES,
   wardenTlsCertificate: FIXTURE_WARDEN_TLS_CERTIFICATE,

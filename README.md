@@ -154,15 +154,24 @@ release the undici connection pool.
 ```ts
 import { RealLedgerClient } from '@midnight-ntwrk/temenos-attestation-verifier';
 
-const ledgerClient = RealLedgerClient.fromConfig(config /* { indexerUrl, attestationContractAddress } */);
-const { record, revocation } = await ledgerClient.fetchExpectedValues(config.applicationId);
+const ledgerClient = RealLedgerClient.fromConfig(config /* { indexerUrl, pointerContractAddress } */);
+const { record, revocation, ledger } = await ledgerClient.fetchExpectedValues(config.applicationId);
+// ledger?.ledgerAddress — the attestation contract the pointer named for this run
 ```
+
+Lace bakes exactly one on-chain constant: the **pointer contract** address (`sc-pointer`). The
+client first reads the pointer's `current` cell to learn the attestation **ledger** contract
+address, then reads that ledger — two `contractAction(address) { state }` indexer queries. This is
+fail-closed: an unreadable or undecodable pointer, or one naming no address, fails phase 2; there
+is no fallback to a cached or baked ledger address. A ledger redeploy (key rotation, circuit
+change) therefore needs a pointer update, not a Lace release.
 
 Registrations are grouped on-chain by **`applicationId`** (`SHA256(temenos_app_key)`, baked into
 Lace — never discovered from the Warden). The client reads the contract state from the indexer over
 plain GraphQL, decodes it with `@midnight-ntwrk/compact-runtime` + the vendored Compact bindings
-(`src/vendor/attestation/`, matching the ledger contract deployed from `temenos-smart-contracts` `main`), then returns the
-**latest non-revoked** registration by `issued_at`. It throws `NotRegisteredError` if the
+(`src/vendor/attestation/` and `src/vendor/pointer/`, matching the contracts deployed from
+`temenos-smart-contracts` `main`), then returns the **latest non-revoked** registration by
+`issued_at`. It throws `NotRegisteredError` if the
 application has no registration, and reports `revoked: true` (→ `DappRevokedError`) if every
 registration under it is revoked. The `attestation` blob is parsed into the expected policy
 (`launchMeasurement`, `imageId`, `microcode-svn`, `snpfw-svn`); `extra_pcrs` yields PCRs
@@ -244,7 +253,7 @@ providers — the runtime Lace itself uses:
   as `extension/src/prove-payload.ts`) is sealed, tunneled through `POST /proxy`, proven by the
   proof server, and the genuine ~4.9 kB ZK proof comes back sealed on the return key.
 
-Config is prefilled with the real values (application id `afe48970…`, contract `b49a0648…`, preprod
+Config is prefilled with the real values (application id `afe48970…`, pointer `a58974f1…`, preprod
 indexer, Warden, AKX server). Load it via `chrome://extensions` → enable Developer mode →
 **Load unpacked** → **`extension/dist`** (the build output — loading `extension/` itself fails with
 a MIME error, since its index.html references TypeScript), then click the toolbar icon.

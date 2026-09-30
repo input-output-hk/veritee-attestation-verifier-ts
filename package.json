@@ -21,7 +21,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsc -p tsconfig.json && cp -R src/vendor dist/vendor",
+    "build": "tsc -p tsconfig.json && mkdir -p dist/vendor && cp -R src/vendor/. dist/vendor/",
     "prepack": "rm -rf dist && npm run build",
     "test": "vitest run",
     "test:watch": "vitest",

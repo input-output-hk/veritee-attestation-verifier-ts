@@ -32,7 +32,7 @@ const CONFIG = {
   attestationHost: 'attestation.proofserver.wastedp.io',
   akxServerUrl: 'http://attestation.proofserver.wastedp.io:8000',
   applicationId: 'afe48970b7083e1b2855acce95a488e93a7c257a34f6275e77ac26f79ac7ad05',
-  attestationContractAddress: 'b49a06484fd5c286f821e77586006fbf8a5dfcd93991a0eb13b6a2f6d1aab18a',
+  pointerContractAddress: 'a58974f1cacda177edfea3bdc76c1cd48d5e3107b9a543b9d65cee6b454c9122',
   indexerUrl: 'https://indexer.preprod.midnight.network/api/v3/graphql',
   wardenUrl: 'https://warden.wastedp.io',
 };
@@ -41,7 +41,7 @@ const CONFIG_FIELDS: { key: keyof typeof CONFIG; label: string }[] = [
   { key: 'attestationHost', label: 'Proof Server Attestation Host' },
   { key: 'akxServerUrl', label: 'AKX attested-channel server (enclave-key / session / proxy)' },
   { key: 'applicationId', label: 'Proof Server Application ID (SHA-256 of app key)' },
-  { key: 'attestationContractAddress', label: 'Temenos smart contract address' },
+  { key: 'pointerContractAddress', label: 'Temenos pointer contract (names the ledger contract)' },
   { key: 'indexerUrl', label: 'Midnight Indexer (GraphQL)' },
   { key: 'wardenUrl', label: 'Temenos Warden' },
 ];
@@ -218,7 +218,8 @@ async function runLive(
       const ledger = RealLedgerClient.fromConfig(config);
       expected = await ledger.fetchExpectedValues(config.applicationId);
       const r = expected.record;
-      finish('fetch-expected-values', t0, `${r.appDetails.name ?? 'registration'} · id ${r.registrationId.slice(0, 12)}… · issued ${new Date(r.issuedAt).toISOString().slice(0, 10)} · revoked=${expected.revocation.revoked}`);
+      const via = expected.ledger ? ` · ledger ${expected.ledger.ledgerAddress.slice(0, 12)}… (pointer update #${expected.ledger.pointerUpdateCount})` : '';
+      finish('fetch-expected-values', t0, `${r.appDetails.name ?? 'registration'} · id ${r.registrationId.slice(0, 12)}… · issued ${new Date(r.issuedAt).toISOString().slice(0, 10)} · revoked=${expected.revocation.revoked}${via}`);
     } catch (e) {
       fail('fetch-expected-values', t0, (e as Error).message);
       return void endSummary(summary, false, 'fetch-expected-values', (e as Error).message);
