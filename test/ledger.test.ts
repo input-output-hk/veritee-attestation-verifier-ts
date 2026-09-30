@@ -6,6 +6,7 @@ import {
   NotRegisteredError,
   RealLedgerClient,
   decodeLedgerFromStateHex,
+  readApplicationId,
   toMeasurementRecord,
   type ContractStateSource,
   type DecodedLedger,
@@ -108,6 +109,34 @@ describe('RealLedgerClient selection', () => {
     const { revocation } = await client.fetchExpectedValues(APP_A);
     expect(revocation.revoked).toBe(true);
     expect(revocation.revokedAt).toBe(350);
+  });
+
+  it('rejects an application id that is not 64-hex before touching the ledger', async () => {
+    let reads = 0;
+    const source: ContractStateSource = {
+      readLedger: async () => { reads++; return { attestations: [], revocations: [] }; },
+    };
+    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: source });
+    for (const bad of ['', 'aa', APP_A + '00', APP_A.slice(0, 63) + 'g']) {
+      await expect(client.fetchExpectedValues(bad)).rejects.toThrow(/64-hex/);
+    }
+    expect(reads).toBe(0);
+  });
+
+  it('never matches an entry whose app_details lack an application_id', async () => {
+    // Such an entry decodes to applicationId '' — it must be unreachable: an
+    // empty query is rejected up front, and a well-formed query does not match.
+    const orphan = fakeAttestation(APP_A, 500);
+    orphan.app_details = new Uint8Array(1024);
+    orphan.app_details.set(new TextEncoder().encode(JSON.stringify({ name: 'orphan' })));
+    const ledger: DecodedLedger = {
+      attestations: [{ id: '05'.repeat(32), value: orphan }],
+      revocations: [],
+    };
+    expect(readApplicationId(ledger.attestations[0]!)).toBe('');
+    const client = new RealLedgerClient({ contractAddress: CONTRACT, stateSource: fakeSource(ledger) });
+    await expect(client.fetchExpectedValues('')).rejects.toThrow(/64-hex/);
+    await expect(client.fetchExpectedValues('0'.repeat(64))).rejects.toThrow(NotRegisteredError);
   });
 
   it('throws NotRegisteredError when no registration matches the application', async () => {
@@ -227,6 +256,13 @@ describe('decodeLedgerFromStateHex (captured preprod state)', () => {
     // Pre-migration entries carry no attestation_url / tls_mode anywhere.
     expect(bare!.attestationUrl).toBe('');
     expect(bare!.tlsMode).toBe('');
+  });
+
+  it('every live registration carries a 64-hex application id', () => {
+    const ledger = decodeLedgerFromStateHex(stateHex);
+    for (const entry of ledger.attestations) {
+      expect(readApplicationId(entry)).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 
   it('rejects state that does not decode under the vendored bindings', () => {

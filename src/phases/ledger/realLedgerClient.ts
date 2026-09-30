@@ -1,4 +1,4 @@
-import { NotRegisteredError } from '../../errors.js';
+import { AttestationVerificationError, NotRegisteredError } from '../../errors.js';
 import type { ExpectedValues, HexString, VerifierConfig } from '../../types.js';
 import type { LedgerClient } from '../expectedValues.js';
 import {
@@ -47,6 +47,17 @@ export class RealLedgerClient implements LedgerClient {
   }
 
   async fetchExpectedValues(applicationId: HexString): Promise<ExpectedValues> {
+    // The application id is SHA256(temenos_app_key): exactly 32 bytes of hex.
+    // Anything else — in particular the empty string — must not reach the
+    // filter below: entries whose app_details lack an application_id decode
+    // to '' and would otherwise match an empty query and be returned as the
+    // "active registration".
+    if (!/^[0-9a-fA-F]{64}$/.test(applicationId)) {
+      throw new AttestationVerificationError(
+        'fetch-expected-values',
+        'applicationId must be the 64-hex SHA-256 of the temenos_app_key',
+      );
+    }
     const { attestations, revocations } = await this.#source.readLedger(this.#contractAddress);
 
     const revokedById = new Map(revocations.map((r) => [r.id.toLowerCase(), r.value]));
