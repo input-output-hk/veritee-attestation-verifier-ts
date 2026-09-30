@@ -161,7 +161,7 @@ const { record, revocation } = await ledgerClient.fetchExpectedValues(config.app
 Registrations are grouped on-chain by **`applicationId`** (`SHA256(temenos_app_key)`, baked into
 Lace — never discovered from the Warden). The client reads the contract state from the indexer over
 plain GraphQL, decodes it with `@midnight-ntwrk/compact-runtime` + the vendored Compact bindings
-(`src/vendor/attestation/`, matching the deployed `feat/tls_mode` contract), then returns the
+(`src/vendor/attestation/`, matching the ledger contract deployed from `temenos-smart-contracts` `main`), then returns the
 **latest non-revoked** registration by `issued_at`. It throws `NotRegisteredError` if the
 application has no registration, and reports `revoked: true` (→ `DappRevokedError`) if every
 registration under it is revoked. The `attestation` blob is parsed into the expected policy
@@ -244,7 +244,7 @@ providers — the runtime Lace itself uses:
   as `extension/src/prove-payload.ts`) is sealed, tunneled through `POST /proxy`, proven by the
   proof server, and the genuine ~4.9 kB ZK proof comes back sealed on the return key.
 
-Config is prefilled with the real values (application id `afe48970…`, contract `027929cc…`, preprod
+Config is prefilled with the real values (application id `afe48970…`, contract `b49a0648…`, preprod
 indexer, Warden, AKX server). Load it via `chrome://extensions` → enable Developer mode →
 **Load unpacked** → **`extension/dist`** (the build output — loading `extension/` itself fails with
 a MIME error, since its index.html references TypeScript), then click the toolbar icon.

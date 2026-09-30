@@ -116,7 +116,8 @@ function buildExpected(): ExpectedValues {
     tlsMode: 'spki',
     appDetails: {
       name: null, description: null, deploymentUrl: null,
-      applicationId: 'cd'.repeat(32), attestationDomainName: null, publicKey: null, raw: {},
+      applicationId: 'cd'.repeat(32), attestationDomainName: null,
+      attestationUrl: null, address: null, tlsMode: 'spki', publicKey: null, raw: {},
     },
     attestationBlob: new Uint8Array(0),
   };

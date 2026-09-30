@@ -166,7 +166,7 @@ export const REGISTERED_PCR_INDICES = [0, 1, 2, 3, 4, 12, 13] as const;
 
 /**
  * A registration's measurement record, decoded from the on-chain `Attestation`
- * struct (temenos-smart-contracts, feat/tls_mode). This — not the Warden — is
+ * struct (temenos-smart-contracts `main`, post genesis migration). This — not the Warden — is
  * the source of expected values for Lace.
  */
 export interface MeasurementRecord {
@@ -193,9 +193,17 @@ export interface MeasurementRecord {
   pcrsHash: HexString;
   /** SHA-256 of `app_details` (`app_hash`). */
   appHash: HexString;
-  /** Public URL the runtime attestation is fetched from (`attestation_url`); may be empty. */
+  /**
+   * Public URL the runtime attestation is fetched from, as written by the
+   * Warden into `app_details.attestation_url`; empty on entries that predate
+   * it. Informational only — the verifier fetches evidence from the baked
+   * `attestationHost`, never from an on-chain URL.
+   */
   attestationUrl: string;
-  /** TLS mode: "internal" | "acme" | "azure_vault" (may be empty on older entries). */
+  /**
+   * TLS mode from `app_details.tls_mode`: "internal" | "acme" | "azure_vault";
+   * empty on entries that predate it.
+   */
   tlsMode: string;
   /** App metadata parsed from the on-chain `app_details` JSON. */
   appDetails: AppDetails;
@@ -245,6 +253,12 @@ export interface AppDetails {
   deploymentUrl: string | null;
   applicationId: string | null;
   attestationDomainName: string | null;
+  /** Public URL the runtime attestation is served from (`attestation_url`). */
+  attestationUrl: string | null;
+  /** The application's own service address (`address`), informational. */
+  address: string | null;
+  /** TLS mode the Warden registered: "internal" | "acme" | "azure_vault" (`tls_mode`). */
+  tlsMode: string | null;
   publicKey: string | null;
   /** The full app_details JSON exactly as stored on-chain. */
   raw: Record<string, unknown>;

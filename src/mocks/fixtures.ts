@@ -117,6 +117,9 @@ export function buildFixtureMeasurementRecord(): MeasurementRecord {
     deployment_url: 'https://api.mock.local',
     application_id: FIXTURE_APPLICATION_ID,
     attestation_domain_name: 'attestation.mock.local',
+    attestation_url: 'https://attestation.mock.local/tee_attestation',
+    address: 'https://api.mock.local',
+    tls_mode: 'internal',
     public_key: 'MOCK-PUBKEY',
   };
   const policyRaw: Record<string, unknown> = {
@@ -151,6 +154,9 @@ export function buildFixtureMeasurementRecord(): MeasurementRecord {
       deploymentUrl: 'https://api.mock.local',
       applicationId: FIXTURE_APPLICATION_ID,
       attestationDomainName: 'attestation.mock.local',
+      attestationUrl: 'https://attestation.mock.local/tee_attestation',
+      address: 'https://api.mock.local',
+      tlsMode: 'internal',
       publicKey: 'MOCK-PUBKEY',
       raw: appDetails,
     },

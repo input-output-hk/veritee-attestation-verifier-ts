@@ -14,7 +14,9 @@ export interface ContractStateSource {
 
 /**
  * Decodes a hex-encoded serialized ContractState into the attestations +
- * revocations we consume. Uses the vendored Compact bindings + compact-runtime,
+ * revocations we consume. The `anchors` map (batch Merkle roots over off-chain
+ * verification records) is not read here: it is not part of the registration
+ * trust decision. Uses the vendored Compact bindings + compact-runtime,
  * exactly as the temenos-explorer backend does. Exported so tests can decode a
  * captured on-chain state fixture without any network.
  */
@@ -50,15 +52,21 @@ export function decodeLedgerFromStateHex(stateHex: string): DecodedLedger {
     );
   }
 
-  // The revocations map is absent on contracts deployed before it existed;
-  // treat any access failure as "no revocations" (matches the explorer).
+  // Revocations decide whether a registration may still be trusted, so a
+  // decode failure here is a verification failure — never "nothing revoked".
+  // (Every ledger contract this package targets carries the map; the
+  // pre-revocation layout is no longer deployed anywhere.)
   const revocations: DecodedLedger['revocations'] = [];
   try {
     for (const [id, value] of ledger.revocations) {
       revocations.push({ id: bytesToHex(id), value });
     }
-  } catch {
-    /* pre-revocation contract layout — nothing revoked */
+  } catch (cause) {
+    throw new AttestationVerificationError(
+      'fetch-expected-values',
+      'failed to decode on-chain revocations (contract/bindings version mismatch?)',
+      { cause },
+    );
   }
 
   return { attestations, revocations };

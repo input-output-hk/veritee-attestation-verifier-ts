@@ -116,6 +116,9 @@ function parseAppDetails(raw: Record<string, unknown>): AppDetails {
     deploymentUrl: asString(raw['deployment_url']),
     applicationId: asString(raw['application_id']),
     attestationDomainName: asString(raw['attestation_domain_name']),
+    attestationUrl: asString(raw['attestation_url']),
+    address: asString(raw['address']),
+    tlsMode: asString(raw['tls_mode']),
     publicKey: asString(raw['public_key']),
     raw,
   };
@@ -150,8 +153,10 @@ export function toMeasurementRecord(entry: AttestationEntry): MeasurementRecord 
     policyHash: bytesToHex(att.maa_hash),
     pcrsHash: bytesToHex(att.pcrs_hash),
     appHash: bytesToHex(att.app_hash),
-    attestationUrl: decodeFixedString(att.attestation_url),
-    tlsMode: decodeFixedString(att.tls_mode),
+    // The contract no longer carries `attestation_url` / `tls_mode` columns;
+    // the Warden writes both into the `app_details` JSON instead.
+    attestationUrl: appDetails.attestationUrl ?? '',
+    tlsMode: appDetails.tlsMode ?? '',
     appDetails,
     // Trim the fixed Bytes<16384> zero-padding (the writer pads UTF-8 JSON),
     // and copy so the record doesn't retain the full padded buffer.

@@ -32,7 +32,7 @@ const CONFIG = {
   attestationHost: 'attestation.proofserver.wastedp.io',
   akxServerUrl: 'http://attestation.proofserver.wastedp.io:8000',
   applicationId: 'afe48970b7083e1b2855acce95a488e93a7c257a34f6275e77ac26f79ac7ad05',
-  attestationContractAddress: '027929cc0cd67382e600e484bf37cde5e4dfcd00b92c07c01454007cf2644e81',
+  attestationContractAddress: 'b49a06484fd5c286f821e77586006fbf8a5dfcd93991a0eb13b6a2f6d1aab18a',
   indexerUrl: 'https://indexer.preprod.midnight.network/api/v3/graphql',
   wardenUrl: 'https://warden.wastedp.io',
 };
