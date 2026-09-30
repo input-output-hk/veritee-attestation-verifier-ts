@@ -24,7 +24,7 @@ import {
   generateNonce,
 } from '../../dist/index.js';
 import type { BoundChannel, CheckResult } from '../../dist/index.js';
-import { MILAN_AMD_ROOTS } from './amd-anchors.js';
+import { AMD_ROOT_CERTIFICATES } from '../../dist/index.js';
 import { ZSWAP_PROVE_PAYLOAD_B64 } from './prove-payload.js';
 
 // Real preprod deployment values (would be shipped in Lace via VerifierConfig).
@@ -238,7 +238,7 @@ async function runLive(
   {
     const t0 = start('verify-locally');
     try {
-      const result = await new RealLocalVerifier().verify(evidence, expected, MILAN_AMD_ROOTS);
+      const result = await new RealLocalVerifier().verify(evidence, expected, [...AMD_ROOT_CERTIFICATES]);
       const passed = result.checks.filter((c) => c.status === 'passed').length;
       localOk = result.ok;
       enclaveTrustOk = result.checks

@@ -14,14 +14,14 @@ Six phases per session, run in order by `AttestationVerifier`:
 |---|-------|-----------|------------------------------------|
 | 1 | `obtain-evidence` | `EvidenceProvider` | Classic (`RawSnpEvidenceProvider`): `GET https://<attestation-host>/tee_attestation?nonce=<fresh nonce>` → `{ report, vcek, runtime_data }` (+ quote). AKX (`AkxEvidenceProvider`): `GET <akx-server>/enclave-key` → the epoch-cached attestation binding the enclave's epoch Ed25519 key. Both also fetch `attestation.json` (`webserver_tls` SPKI pins, `application_disk_roothash`) |
 | 2 | `fetch-expected-values` | `LedgerClient` | Query the attestation contract (via the indexer) and resolve the **latest non-revoked** registration grouped under the baked `applicationId` |
-| 3 | `verify-locally` | `LocalVerifier` | Nine hard-failure checks rooted in the shipped AMD ARK/ASK — see below |
+| 3 | `verify-locally` | `LocalVerifier` | Nine hard-failure checks rooted in the shipped AMD ARK (`AMD_ROOT_CERTIFICATES`) — see below |
 | 4 | `warden-verify` | `WardenClient` | `POST /dapps/verify_attestation` (defense-in-depth; every decision is recorded off-chain and anchored on-chain per batch, hence per-session cadence). AKX evidence is forwarded verbatim without a nonce — the Warden then checks measurements only; the epoch-key binding is phase 3's job |
 | 5 | `bind-channel` | `ChannelBinder` | SPKI (`NodeTlsChannelBinder`, Node/Electron-main): open TLS to the proof-server API host; the presented cert's SPKI must match the PCR15-attested pin. AKX (`AkxChannelBinder`, plain `fetch` — browser-capable): session handshake signed by the attested epoch key → HPKE → directional AEAD record keys |
 | 6 | `prove` | `BoundChannel.prove()` | SPKI: `POST /prove` (never `/prove-tx`) over the pinned connection. AKX: the request travels as an AEAD record through `POST /proxy`, decrypted-and-forwarded inside the enclave |
 
 Phase 3 checks (`LocalCheckId`), in order:
 
-1. `snp-signature-chain` — SNP report signature → VCEK → shipped AMD ARK/ASK (VCEK trusted only as a leaf)
+1. `snp-signature-chain` — SNP report signature → VCEK → shipped AMD ARK (VCEK trusted only as a leaf; the bundle's ASK is path-building material)
 2. `report-data-binding` — `report_data[0..32]` == SHA-256 of the raw `runtime_data` bytes
 3. `nonce-freshness` — `user-data` in runtime data == SHA-256 of the canonical `{ nonce, payload }` encoding; **missing user-data is a hard failure** (the server allows nonce-less requests for dev; the client must enforce). In the AKX flow this check becomes `epoch-key-binding`: user-data commits to `report_data_for(epoch, pk_e)` instead of a client nonce, and per-session freshness moves to the signed `nonce_c` in phase 5's handshake
 4. `ak-extraction` — AK public key taken *exclusively* from `runtime_data["keys"]` (kid `HCLAkPub`)
@@ -191,7 +191,7 @@ transport-bound phases.
 - **Phases 5–6** — ✅ done twice: `NodeTlsChannelBinder` (SPKI pin; needs the peer certificate, so Node/Electron main) and `AkxChannelBinder` (AKX attested channel; plain `fetch`, browser-capable). The orchestrator selects per session via `ChannelBindingMaterial` resolved from the evidence.
 - Open follow-ups: richer `/proxy` HTTP tunnelling for multi-endpoint flows (`/check`, health GETs) — a temenos-vm follow-up; AMD KDS CRL / revocation checking (deferred); the canonical public route for the AKX endpoints (today Caddy's `/tee_attestation*` prefix-strip on temenos-vm `main`) is a VM/Lace owner decision.
 
-Trust anchors (AMD ARK/ASK roots, pointer contract address + indexer, pinned Warden TLS cert) are **shipped in Lace** via `VerifierConfig`, never fetched from the VM at runtime.
+Trust anchors (AMD ARKs, pointer contract address + indexer, pinned Warden TLS cert) are **shipped in Lace** via `VerifierConfig`, never fetched from the VM at runtime. The AMD anchors come from this package: `AMD_ROOT_CERTIFICATES` (ARK-Milan + ARK-Genoa, fetched from AMD KDS, fingerprint-pinned and self-signature-tested — see [`TRUST_ANCHORS.md`](TRUST_ANCHORS.md)); pass it as `amdRootCertificates` rather than copying PEMs into the wallet.
 
 **HTTPS only.** Every URL the library is given (`akxServerUrl`, `wardenUrl`, `indexerUrl`, and the derived `attestation.json` / `enclave-key` endpoints) must be `https:`; constructors reject `http:` up front (`requireHttpsUrl`). The Temenos VM exposes its attestation server only through Caddy on 443 — plaintext `:8000` is firewalled — so on temenos-vm `main` the AKX base URL is the `/tee_attestation` route, e.g. `https://attestation.<domain>/tee_attestation`. The only exception is the test-only `allowInsecureHttp` constructor option (for the local Rust `enclave_stub`), which `fromConfig` can never set.
 
@@ -245,7 +245,7 @@ providers — the runtime Lace itself uses:
 - **Phase 2** — `RealLedgerClient` queries the preprod indexer and decodes the contract state with
   the real `compact-runtime` **WASM** (bundled via Vite + `vite-plugin-wasm`).
 - **Phase 3** — `RealLocalVerifier` runs all nine AMD-rooted checks (with `epoch-key-binding`) with
-  WebCrypto + pkijs, against the shipped Milan ARK/ASK anchors and the on-chain registration.
+  WebCrypto + pkijs, against the package's `AMD_ROOT_CERTIFICATES` and the on-chain registration.
 - **Phase 4** — `RealWardenClient` POSTs `/dapps/verify_attestation` (defense-in-depth). Shown
   **best-effort/non-blocking** here: trust is rooted in phase 3; for AKX evidence the Warden checks
   measurements only (no nonce to bind). Every decision is recorded off-chain and anchored on-chain per batch.

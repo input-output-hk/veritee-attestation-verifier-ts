@@ -19,6 +19,12 @@ export * from './types.js';
 export * from './errors.js';
 export { requireHostname, requireHttpsUrl } from './url.js';
 export {
+  AMD_ARK_GENOA,
+  AMD_ARK_MILAN,
+  AMD_ARK_SHA256,
+  AMD_ROOT_CERTIFICATES,
+} from './amd/anchors.js';
+export {
   AttestationVerifier,
   type VerifierDependencies,
   type VerifiedSession,

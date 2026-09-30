@@ -505,7 +505,13 @@ export interface VerifierConfig {
   pointerContractAddress: string;
   /** Indexer GraphQL endpoint used to query the pointer and ledger contracts (LedgerClient). */
   indexerUrl: string;
-  /** AMD KDS root certificates (ARK/ASK), shipped in the Lace binary. */
+  /**
+   * AMD root certificates the SNP chain must terminate at — the ARK per
+   * product line, shipped in the Lace binary. Use `AMD_ROOT_CERTIFICATES`
+   * from this package (ARK-Milan + ARK-Genoa, KDS-sourced and fingerprint-
+   * tested; see TRUST_ANCHORS.md). The ASK is not needed here: the VCEK bundle
+   * supplies it and the chain verifier treats it as an intermediate only.
+   */
   amdRootCertificates: PemString[];
   /** Pinned Warden TLS certificate (input for the WardenClient). */
   wardenTlsCertificate: PemString;
