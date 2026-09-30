@@ -200,6 +200,7 @@ Trust anchors (AMD ARKs, pointer contract address + indexer, pinned Warden TLS c
 ```sh
 npm install
 npm test          # vitest — the tests double as integration examples
+npm run check:deps  # every bare import under src/ must be a declared dependency (release gate)
 npm run build     # tsc → dist/
 npm run demo      # build the self-contained Lace simulator → demo/index.html
 ```
