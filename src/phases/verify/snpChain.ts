@@ -7,7 +7,7 @@ import type { SnpReport } from './snpReport.js';
 
 /**
  * Check 1 — snp-signature-chain: verify the report signature with the VCEK,
- * chain the VCEK to the shipped AMD ARK/ASK, and bind the VCEK to the report.
+ * chain the VCEK to the shipped AMD ARK, and bind the VCEK to the report.
  *
  * Trust model: the report is signed by the VCEK; the VCEK's public key is used
  * only after the report signature verifies. The chain's TRUST ANCHOR is always
@@ -103,7 +103,21 @@ export async function verifyVcekChain(
 ): Promise<boolean> {
   ensurePkijsEngine();
   const anchors = amdRootCertificates.flatMap((pem) => parseBundle(pem));
-  if (anchors.length === 0) throw new Error('no shipped AMD ARK/ASK certificates configured');
+  if (anchors.length === 0) throw new Error('no shipped AMD ARK certificates configured');
+
+  // Anchors are roots by definition (TRUST_ANCHORS.md: ARK only). pkijs would
+  // happily treat any certificate placed in `trustedCerts` as a root, so a
+  // misconfiguration that pins an ASK or a VCEK would silently widen the trust
+  // decision. Refuse anything that is not a self-signed certificate.
+  for (const anchor of anchors) {
+    const selfSigned = anchor.subject.isEqual(anchor.issuer) && (await anchor.verify());
+    if (!selfSigned) {
+      const cn = anchor.subject.typesAndValues.find((t) => t.type === '2.5.4.3')?.value.valueBlock.value;
+      throw new Error(
+        `configured AMD anchor ${cn ? `'${String(cn)}' ` : ''}is not a self-signed root (only the ARK may be pinned)`,
+      );
+    }
+  }
 
   const engine = new pkijs.CertificateChainValidationEngine({
     trustedCerts: anchors,
@@ -168,7 +182,7 @@ export function verifyVcekReportBinding(
   return { ok: true, detail: 'VCEK TCB SPLs and HWID match the report' };
 }
 
-/** Runs the full check 1: report signature → VCEK → shipped ARK/ASK → binding. */
+/** Runs the full check 1: report signature → VCEK → shipped ARK → binding. */
 export async function verifySnpSignatureChain(
   report: SnpReport,
   vcekBundle: PemString,
@@ -200,7 +214,7 @@ export async function verifySnpSignatureChain(
   if (!chained) {
     return {
       ok: false,
-      detail: 'VCEK does not chain to a shipped AMD trust anchor (is the ARK/ASK shipped?)',
+      detail: 'VCEK does not chain to a shipped AMD trust anchor (is the right product ARK shipped?)',
     };
   }
   return { ok: true, detail: 'report signed by VCEK; VCEK chains to a shipped AMD anchor; HWID/TCB bound' };

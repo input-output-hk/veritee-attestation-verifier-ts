@@ -50,8 +50,10 @@ const pemBlocks = (bundle: string) =>
 const reportBytes = b64(tee.attestation.evidence.report);
 const runtimeData = b64(tee.attestation.evidence.runtime_data);
 const vcekBundle = tee.attestation.evidence.vcek;
-// The genuine AMD ASK/ARK from the response bundle stand in for the certs Lace ships.
-const amdRoots = pemBlocks(vcekBundle).slice(1); // [ASK, ARK]
+// The genuine AMD ARK from the response bundle stands in for the anchor Lace ships
+// (the package's AMD_ARK_MILAN is byte-identical; see test/amdAnchors.test.ts).
+const bundleCerts = pemBlocks(vcekBundle); // [VCEK, ASK, ARK]
+const amdRoots = bundleCerts.slice(2); // [ARK]
 
 // Real PCR digests from the live quote, index-ordered (PCR0..15).
 const livePcrs = parsePcrDigests(b64(tee.pcr)).map((d) => bytesToHex(d));
@@ -234,10 +236,20 @@ describe('RealLocalVerifier — negative vectors', () => {
     expect(check(checks, 'report-data-binding').status).toBe('failed');
   });
 
-  it('shipping only the ARK still validates (response ASK used as intermediate)', async () => {
-    const arkOnly = amdRoots.slice(1); // [ARK]
-    const { checks } = await new RealLocalVerifier().verify(buildEvidence(), buildExpected(), arkOnly);
-    expect(check(checks, 'snp-signature-chain').status).toBe('passed');
+  it('pinning the ASK (an intermediate) as an anchor is rejected, even next to the ARK', async () => {
+    // Anchors must be self-signed roots; an ASK in `amdRootCertificates` is a
+    // misconfiguration that would otherwise silently become a trust root.
+    const askAndArk = bundleCerts.slice(1); // [ASK, ARK]
+    const { checks } = await new RealLocalVerifier().verify(buildEvidence(), buildExpected(), askAndArk);
+    const c = check(checks, 'snp-signature-chain');
+    expect(c.status).toBe('failed');
+    expect(c.detail).toMatch(/not a self-signed root/);
+    expect(c.detail).toMatch(/SEV-Milan/);
+  });
+
+  it('pinning the VCEK itself as an anchor is rejected', async () => {
+    const { checks } = await new RealLocalVerifier().verify(buildEvidence(), buildExpected(), bundleCerts.slice(0, 1));
+    expect(check(checks, 'snp-signature-chain').detail).toMatch(/not a self-signed root/);
   });
 
   it('an unrelated (non-AMD) trust anchor fails the chain', async () => {

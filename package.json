@@ -17,7 +17,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "TRUST_ANCHORS.md"
   ],
   "sideEffects": false,
   "scripts": {

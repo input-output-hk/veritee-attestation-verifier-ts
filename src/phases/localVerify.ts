@@ -11,7 +11,7 @@ import type {
  *
  * Runs the nine checks defined by `LocalCheckId`, in order:
  *
- *  1. snp-signature-chain    — SNP report signature → VCEK → shipped ARK/ASK.
+ *  1. snp-signature-chain    — SNP report signature → VCEK → shipped ARK.
  *                              The VCEK from the response is trusted only as
  *                              a leaf; never trust the chain it arrived with.
  *  2. report-data-binding    — report_data[0..32] == SHA-256(raw runtime_data).

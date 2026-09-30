@@ -42,7 +42,7 @@ export interface RawSnpAttestationResponse {
   report: Uint8Array;
   /**
    * VCEK leaf certificate as returned by the VM (sourced from Azure THIM).
-   * Trusted only as a leaf: it must chain to the AMD ARK/ASK certificates
+   * Trusted only as a leaf: it must chain to the AMD ARK certificate
    * shipped in Lace — never to a chain that arrived with the response.
    */
   vcek: PemString;
@@ -298,7 +298,7 @@ export interface ExpectedValues {
  * defined by step 3 of the design document.
  */
 export type LocalCheckId =
-  /** 3.1 SNP report signature → VCEK → shipped AMD ARK/ASK. */
+  /** 3.1 SNP report signature → VCEK → shipped AMD ARK. */
   | 'snp-signature-chain'
   /** 3.2(a) report_data[0..32] == SHA-256(raw runtime_data bytes). */
   | 'report-data-binding'
