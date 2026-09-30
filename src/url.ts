@@ -33,3 +33,36 @@ export function requireHttpsUrl(
   }
   return value.replace(/\/+$/, '');
 }
+
+/**
+ * A bare host for URL interpolation (`https://<host>/…`): hostname with an
+ * optional `:port`, nothing else — no scheme, userinfo, path, query or
+ * fragment, so a mis-set config value cannot redirect a derived endpoint.
+ * Returns the host lower-cased.
+ */
+export function requireHostname(value: string, field: string, phase: VerificationPhase): string {
+  const trimmed = value.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(`https://${trimmed}`);
+  } catch {
+    throw new AttestationVerificationError(phase, `${field} is not a valid host`);
+  }
+  const expected = parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+  if (
+    trimmed === '' ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    parsed.pathname !== '/' ||
+    parsed.search !== '' ||
+    parsed.hash !== '' ||
+    trimmed.toLowerCase() !== expected ||
+    /[/?#@:]/.test(parsed.hostname)
+  ) {
+    throw new AttestationVerificationError(
+      phase,
+      `${field} must be a bare hostname (optionally :port), not a URL or path`,
+    );
+  }
+  return expected;
+}

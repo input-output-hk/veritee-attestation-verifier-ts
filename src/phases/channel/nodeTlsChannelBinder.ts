@@ -1,5 +1,6 @@
 import * as pkijs from 'pkijs';
 import { ChannelBindingError } from '../../errors.js';
+import { requireHttpsUrl } from '../../url.js';
 import type {
   BoundChannel,
   ChannelBindingMaterial,
@@ -115,14 +116,20 @@ export class NodeTlsChannelBinder implements ChannelBinder {
         `NodeTlsChannelBinder binds SPKI pins; got material kind '${material.kind}' (use AkxChannelBinder)`,
       );
     }
+    // The pinned connection is TLS by definition: an `http:` proof-server URL
+    // would pass the SPKI probe (which always speaks TLS to host:port) and then
+    // hand back a channel whose /prove URL is plaintext. Refuse up front.
     let host: string;
     let port: number;
     try {
-      const u = new URL(proofServerApiUrl);
+      const u = new URL(requireHttpsUrl(proofServerApiUrl, 'proofServerApiUrl', 'bind-channel'));
       host = u.hostname;
       port = u.port ? Number(u.port) : 443;
-    } catch {
-      throw new ChannelBindingError(`invalid proofServerApiUrl: ${proofServerApiUrl}`);
+    } catch (cause) {
+      throw new ChannelBindingError(
+        `invalid proofServerApiUrl: ${proofServerApiUrl}` +
+          (cause instanceof Error && /https/.test(cause.message) ? ' (must be https:)' : ''),
+      );
     }
     const pin = material.spkiSha256.toLowerCase();
     const mods = await loadNodeModules();

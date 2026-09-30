@@ -118,6 +118,14 @@ describe('RawSnpEvidenceProvider (against captured live fixtures)', () => {
     expect(calls.some((u) => u === `https://${HOST}/attestation.json`)).toBe(true);
   });
 
+  it('rejects a host that is really a URL or path, and http overrides', () => {
+    expect(() => new RawSnpEvidenceProvider({ host: 'https://attestation.mock.local' })).toThrow(/host must be a bare hostname/);
+    expect(() => new RawSnpEvidenceProvider({ host: 'attestation.mock.local/evil' })).toThrow(/host must be a bare hostname/);
+    expect(
+      () => new RawSnpEvidenceProvider({ reportUrl: 'http://a.mock/tee_attestation', attestationJsonUrl: 'https://a.mock/attestation.json' }),
+    ).toThrow(/reportUrl must be an https: URL/);
+  });
+
   it('fromConfig derives the host from VerifierConfig.attestationHost', async () => {
     const { impl, calls } = stubFetch();
     const provider = RawSnpEvidenceProvider.fromConfig(

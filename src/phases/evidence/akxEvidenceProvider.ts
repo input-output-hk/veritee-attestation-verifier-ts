@@ -1,6 +1,6 @@
 import { AttestationVerificationError } from '../../errors.js';
 import { base64ToBytes } from '../../pcr15.js';
-import { requireHttpsUrl } from '../../url.js';
+import { requireHostname, requireHttpsUrl } from '../../url.js';
 import { EPOCH_PUBLIC_LENGTH } from '../../akx/index.js';
 import type { AttestationEvidence, HexString, VerifierConfig } from '../../types.js';
 import {
@@ -89,7 +89,7 @@ export class AkxEvidenceProvider implements EvidenceProvider {
       : `${requireHttpsUrl(options.akxServerUrl, 'akxServerUrl', 'obtain-evidence', insecure)}/enclave-key`;
     this.#attestationJsonUrl = options.attestationJsonUrl
       ? requireHttpsUrl(options.attestationJsonUrl, 'attestationJsonUrl', 'obtain-evidence', insecure)
-      : `https://${options.attestationHost}/attestation.json`;
+      : `https://${requireHostname(options.attestationHost!, 'attestationHost', 'obtain-evidence')}/attestation.json`;
     const defaultFetch = globalThis.fetch;
     this.#fetch =
       options.fetchImpl ?? (defaultFetch ? defaultFetch.bind(globalThis) : defaultFetch);

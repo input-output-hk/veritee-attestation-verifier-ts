@@ -134,6 +134,12 @@ describe('NodeTlsChannelBinder', () => {
     await expect(binder().bind('not a url', pin(SPKI_A))).rejects.toBeInstanceOf(ChannelBindingError);
   });
 
+  it('rejects a plain-http proofServerApiUrl before probing the peer', async () => {
+    await expect(binder().bind('http://127.0.0.1:1', pin(SPKI_A))).rejects.toThrow(
+      /invalid proofServerApiUrl: .*\(must be https:\)/,
+    );
+  });
+
   it('a closed channel is unusable and refuses to prove', async () => {
     const { port } = track(await startServer('a'));
     const channel = await binder().bind(`https://127.0.0.1:${port}`, pin(SPKI_A));

@@ -1,4 +1,5 @@
 import { AttestationVerificationError } from '../errors.js';
+import { requireHostname, requireHttpsUrl } from '../url.js';
 import { base64ToBytes } from '../pcr15.js';
 import type { AttestationEvidence, HexString, VerifierConfig } from '../types.js';
 
@@ -118,9 +119,13 @@ export class RawSnpEvidenceProvider implements EvidenceProvider {
         'RawSnpEvidenceProvider requires a `host` (or both `reportUrl` and `attestationJsonUrl`)',
       );
     }
-    this.#reportUrl = options.reportUrl ?? `https://${options.host}/tee_attestation`;
-    this.#attestationJsonUrl =
-      options.attestationJsonUrl ?? `https://${options.host}/attestation.json`;
+    const host = options.host ? requireHostname(options.host, 'host', 'obtain-evidence') : undefined;
+    this.#reportUrl = options.reportUrl
+      ? requireHttpsUrl(options.reportUrl, 'reportUrl', 'obtain-evidence')
+      : `https://${host}/tee_attestation`;
+    this.#attestationJsonUrl = options.attestationJsonUrl
+      ? requireHttpsUrl(options.attestationJsonUrl, 'attestationJsonUrl', 'obtain-evidence')
+      : `https://${host}/attestation.json`;
     // Bind to the global so the call form `this.#fetch(...)` doesn't invoke
     // fetch with the wrong receiver (WebIDL global operations brand-check
     // `this` and throw "Illegal invocation" in browser/renderer runtimes).
