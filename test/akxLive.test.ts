@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  AMD_ROOT_CERTIFICATES,
   AkxChannelBinder,
   AkxEvidenceProvider,
   generateNonce,
@@ -24,11 +25,16 @@ import {
  * Enable with:
  *   AKX_LIVE_URL=https://attestation.<domain>/tee_attestation npm test
  * (attestation.json host defaults to the AKX hostname over https.)
+ * The final proving round-trip assumes the DApp behind /proxy is a proof
+ * server; against any other Temenos DApp (e.g. the indexer) set
+ * AKX_LIVE_PROVE=0 to skip it.
  */
 
 const LIVE_URL = process.env['AKX_LIVE_URL'];
 const ATTESTATION_HOST =
   process.env['AKX_LIVE_ATTESTATION_HOST'] ?? (LIVE_URL ? new URL(LIVE_URL).hostname : undefined);
+
+const PROVE = process.env['AKX_LIVE_PROVE'] !== '0';
 
 const OPTS = { timeout: 30_000 };
 
@@ -64,15 +70,19 @@ describe.skipIf(!LIVE_URL)('AKX live deployment smoke test', () => {
     expect(r.ok, r.detail).toBe(true);
   });
 
-  it('the SNP report chains to the AMD roots shipped in the bundle', OPTS, async () => {
+  it('the SNP report chains to the AMD ARKs this package ships', OPTS, async () => {
     const ev = await evidence();
     const report = parseSnpReport(ev.snpResponse.report);
-    const roots =
-      ev.snpResponse.vcek
-        .match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g)!
-        .slice(1); // [ASK, ARK] from the served bundle stand in for shipped anchors
-    const r = await verifySnpSignatureChain(report, ev.snpResponse.vcek, roots);
+    // Exactly what Lace does: anchor at AMD_ROOT_CERTIFICATES (ARK-Milan +
+    // ARK-Genoa), never at anything the deployment served. Covers both CVM
+    // generations Azure hands out.
+    const r = await verifySnpSignatureChain(report, ev.snpResponse.vcek, [...AMD_ROOT_CERTIFICATES]);
     expect(r.ok, r.detail).toBe(true);
+    // And the bundle's own ARK must be one of ours (a new AMD product line
+    // would surface here before it surfaces as a field failure).
+    const bundle = ev.snpResponse.vcek.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g)!;
+    const servedArk = bundle[bundle.length - 1]!.replace(/\s+/g, '');
+    expect(AMD_ROOT_CERTIFICATES.map((p) => p.replace(/\s+/g, ''))).toContain(servedArk);
   });
 
   it('establishes an AKX session (live epoch signature over our transcript)', OPTS, async () => {
@@ -87,7 +97,7 @@ describe.skipIf(!LIVE_URL)('AKX live deployment smoke test', () => {
     await channel.close();
   });
 
-  it('generates a real ZK proof through the attested tunnel', OPTS, async () => {
+  it.skipIf(!PROVE)('generates a real ZK proof through the attested tunnel', OPTS, async () => {
     // A replayable zswap-output proving request (see extension/src/prove-payload.ts
     // for how it was generated). The prover is stateless, so it always yields a
     // fresh ~4.9 kB proof — exercising both AEAD directions against the live
