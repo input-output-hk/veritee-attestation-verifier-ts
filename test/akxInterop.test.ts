@@ -12,7 +12,8 @@ import { reportDataFor, transcriptHash, verifyEpochSig } from '../src/akx/index.
  * authoritative HPKE interop check: prove() round-trips only if TS and Rust
  * derive identical record keys.
  *
- * Build the stub and point AKX_ENCLAVE_STUB at it to enable:
+ * Use the HTTP-envelope-aware stub from temenos-vm PR #53 (the legacy
+ * raw-byte echo stub is incompatible). Build it and set AKX_ENCLAVE_STUB:
  *
  *   cd <temenos-vm>/server/akx && cargo build --example enclave_stub
  *   AKX_ENCLAVE_STUB=<temenos-vm>/server/akx/target/debug/examples/enclave_stub npm test
@@ -144,6 +145,7 @@ describe.skipIf(!stubAvailable)('TS ↔ Rust akx interop (enclave_stub)', () => 
     // The stub upstream echoes the request with a trailing 0xAA marker.
     for (const message of ['hello dapp', '', 'another request']) {
       const response = await channel.prove({ body: ascii(message) });
+      expect(response.status).toBe(200);
       expect(response.body).toEqual(new Uint8Array([...ascii(message), 0xaa]));
     }
     const bytes = Uint8Array.from({ length: 64 }, (_, i) => i);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AkxChannelBinder, ChannelBindingError, type ChannelBindingMaterial } from '../src/index.js';
+import { AkxChannelBinder, ChannelBindingError, bytesToBase64, type ChannelBindingMaterial } from '../src/index.js';
 import { FakeEnclave, UPSTREAM_MARKER } from './helpers/akx.js';
 
 const SERVER = 'https://enclave.mock';
@@ -38,6 +38,86 @@ describe('AkxChannelBinder', () => {
       const response = await channel.prove({ body: ascii(message) });
       expect(response.body).toEqual(new Uint8Array([...ascii(message), UPSTREAM_MARKER]));
     }
+  });
+
+  it('encodes the HTTP envelope inside the record and preserves binary bodies and upstream headers', async () => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    const body = new Uint8Array([0, 255, 128, 1, 0]);
+    const response = await channel.prove({ body });
+    expect(enclave.tunnelRequests).toEqual([{
+      version: 1,
+      request: {
+        method: 'POST', path: '/prove', query: [],
+        headers: { 'content-type': 'application/octet-stream' },
+        body: bytesToBase64(body),
+      },
+    }]);
+    expect(response).toEqual({
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream' },
+      body: new Uint8Array([...body, UPSTREAM_MARKER]),
+    });
+  });
+
+  it('normalizes Content-Type and omits headers outside the server allowlist', async () => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    await channel.prove({ body: ascii('{}'), headers: {
+      'Content-Type': 'application/json', authorization: 'not-forwarded', accept: 'not-forwarded',
+    } });
+    expect(enclave.tunnelRequests[0]).toMatchObject({
+      request: { headers: { 'content-type': 'application/json' } },
+    });
+    expect((enclave.tunnelRequests[0] as { request: { headers: object } }).request.headers)
+      .toEqual({ 'content-type': 'application/json' });
+  });
+
+  it('returns upstream application errors and keeps record counters usable for the next proof', async () => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    enclave.upstreamStatus = 422;
+    enclave.upstreamHeaders = { 'content-type': 'text/plain' };
+    const response = await channel.prove({ body: ascii('invalid') });
+    expect(response.status).toBe(422);
+    expect(response.headers).toEqual({ 'content-type': 'text/plain' });
+    expect(response.body).toEqual(new Uint8Array([...ascii('invalid'), UPSTREAM_MARKER]));
+    expect(await channel.isUsable()).toBe(true);
+    enclave.upstreamStatus = 200;
+    expect((await channel.prove({ body: ascii('valid') })).status).toBe(200);
+  });
+
+  it('accepts an empty upstream response body', async () => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    enclave.proxyResponsePlaintext = ascii(JSON.stringify({
+      version: 1, response: { status: 204, headers: {}, body: '' },
+    }));
+    expect(await channel.prove({ body: new Uint8Array(0) })).toEqual({
+      status: 204, headers: {}, body: new Uint8Array(0),
+    });
+    expect(await channel.isUsable()).toBe(true);
+  });
+
+  it.each([
+    ['legacy raw response', 'raw proof bytes'],
+    ['null envelope', 'null'],
+    ['unsupported version', JSON.stringify({ version: 2, response: { status: 200, headers: {}, body: '' } })],
+    ['missing response', JSON.stringify({ version: 1 })],
+    ['invalid status', JSON.stringify({ version: 1, response: { status: 999, headers: {}, body: '' } })],
+    ['fractional status', JSON.stringify({ version: 1, response: { status: 200.5, headers: {}, body: '' } })],
+    ['string status', JSON.stringify({ version: 1, response: { status: '200', headers: {}, body: '' } })],
+    ['invalid headers', JSON.stringify({ version: 1, response: { status: 200, headers: { 'content-type': 1 }, body: '' } })],
+    ['array headers', JSON.stringify({ version: 1, response: { status: 200, headers: [], body: '' } })],
+    ['missing body', JSON.stringify({ version: 1, response: { status: 200, headers: {} } })],
+    ['invalid base64', JSON.stringify({ version: 1, response: { status: 200, headers: {}, body: '%%%' } })],
+  ])('rejects %s in an authenticated response and invalidates the channel', async (_, plaintext) => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    enclave.proxyResponsePlaintext = ascii(plaintext);
+    await expect(channel.prove({ body: ascii('request') })).rejects.toThrow(/HTTP tunnel response/);
+    expect(await channel.isUsable()).toBe(false);
+    await expect(channel.prove({ body: ascii('retry') })).rejects.toThrow(/no longer usable/);
   });
 
   it('runs independent concurrent sessions (distinct sids)', async () => {

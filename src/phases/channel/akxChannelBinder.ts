@@ -47,7 +47,7 @@ import type { ChannelBinder } from '../channel.js';
  * is plain `fetch`, so this binder ALSO runs in a browser/extension (unlike
  * the SPKI flow, which needs peer-certificate access).
  *
- * Any per-record failure desynchronises the streams: the channel marks itself
+ * Any transport or protocol failure desynchronises the streams: the channel marks itself
  * unusable and the next prove() triggers re-verification (phases 1–5) via the
  * standard Session logic.
  */
@@ -186,7 +186,7 @@ export class AkxChannelBinder implements ChannelBinder {
 function describeAkxStatus(status: number): string {
   switch (status) {
     case 400:
-      return 'protocol error — bad enc or record; session dropped';
+      return 'protocol error — bad enc, record, or tunnel envelope; session dropped';
     case 404:
       return 'unknown or expired session';
     case 409:
@@ -236,32 +236,46 @@ class AkxBoundChannel implements BoundChannel {
   }
 
   /**
-   * Usable until a prove() fails or the channel is closed. Any failure —
-   * transport, HTTP status, or AEAD — is terminal for the session because the
-   * per-direction sequence counters may be desynchronised after it.
+   * Transport, envelope, or AEAD failures are terminal because record counters
+   * may be desynchronised. Upstream HTTP errors remain ordinary responses and
+   * leave the channel usable.
    */
   async isUsable(): Promise<boolean> {
     return this.#usable && !this.#closed;
   }
 
   /**
-   * Tunnels `request.body` through the decrypt-and-forward proxy. The tunnel
-   * is opaque bytes (temenos-vm PR #16 defers richer HTTP tunnelling), so
-   * `request.headers` are not transmitted, and the returned `status` is the
-   * proxy's (200) — the DApp response is the decrypted `body`.
+   * Sends a version-1 HTTP envelope inside the encrypted record (temenos-vm
+   * PR #53). The DApp receives POST /prove with the binary payload. Only
+   * Content-Type is forwarded, defaulting to application/octet-stream; the
+   * result contains the upstream status, headers, and decoded binary body.
    */
   async prove(request: ProveRequest): Promise<ProveResponse> {
     if (this.#closed) throw new ChannelBindingError('channel is closed');
     if (!this.#usable) throw new ChannelBindingError('AKX session is no longer usable');
     try {
-      const ciphertext = await this.#c2s.seal(this.#sid, request.body);
+      const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
+      for (const [name, value] of Object.entries(request.headers ?? {})) {
+        if (name.toLowerCase() === 'content-type') headers['content-type'] = value;
+      }
+      const envelope = new TextEncoder().encode(JSON.stringify({
+        version: 1,
+        request: {
+          method: 'POST',
+          path: '/prove',
+          query: [],
+          headers,
+          body: bytesToBase64(request.body),
+        },
+      }));
+      const ciphertext = await this.#c2s.seal(this.#sid, envelope);
       const response = await this.#binder._postProxy({
         sid: bytesToBase64(this.#sid),
         ciphertext: bytesToBase64(ciphertext),
       });
       const responseCt = decodeField(response, 'ciphertext');
       const plaintext = await this.#s2c.open(this.#sid, responseCt);
-      return { status: 200, body: plaintext };
+      return decodeTunnelResponse(plaintext);
     } catch (cause) {
       // Session state is desynchronised (or dropped server-side) — force
       // re-establishment via the standard re-verify path.
@@ -280,5 +294,37 @@ class AkxBoundChannel implements BoundChannel {
    */
   async close(): Promise<void> {
     this.#closed = true;
+  }
+}
+
+/** Validate the authenticated plaintext before exposing an upstream response. */
+function decodeTunnelResponse(plaintext: Uint8Array): ProveResponse {
+  const malformed = () => new ChannelBindingError('malformed HTTP tunnel response envelope');
+  const isObject = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext));
+  } catch {
+    throw malformed();
+  }
+  if (!isObject(envelope)) throw malformed();
+  if (envelope['version'] !== 1) {
+    throw new ChannelBindingError('unsupported HTTP tunnel response version (expected 1)');
+  }
+  const response = envelope['response'];
+  if (!isObject(response)) throw malformed();
+  const status = response['status'];
+  const headers = response['headers'];
+  const body = response['body'];
+  if (typeof status !== 'number' || !Number.isInteger(status) || status < 100 || status > 599 ||
+      !isObject(headers) || Object.values(headers).some(value => typeof value !== 'string') ||
+      typeof body !== 'string') {
+    throw malformed();
+  }
+  try {
+    return { status, headers: headers as Record<string, string>, body: base64ToBytes(body) };
+  } catch {
+    throw malformed();
   }
 }

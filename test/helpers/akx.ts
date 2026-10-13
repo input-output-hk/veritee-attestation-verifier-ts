@@ -71,6 +71,12 @@ export class FakeEnclave {
   signWithWrongKey = false;
   /** Fail /session/complete with this HTTP status, if set. */
   failComplete?: number;
+  /** Requests observed after authenticating and decrypting the record. */
+  readonly tunnelRequests: unknown[] = [];
+  upstreamStatus = 200;
+  upstreamHeaders: Record<string, string> = { 'content-type': 'application/octet-stream' };
+  /** Override the authenticated response plaintext to exercise envelope validation. */
+  proxyResponsePlaintext?: Uint8Array;
 
   static async create(): Promise<FakeEnclave> {
     const enclave = new FakeEnclave();
@@ -144,8 +150,19 @@ export class FakeEnclave {
       this.sessions.delete(sidKey);
       return new Response('record error', { status: 400 });
     }
-    const upstream = new Uint8Array([...plaintext, UPSTREAM_MARKER]);
-    let responseCt = await session.s2c.seal(sid, upstream);
+    const envelope = JSON.parse(new TextDecoder().decode(plaintext));
+    this.tunnelRequests.push(envelope);
+    if (envelope.version !== 1 || envelope.request?.method !== 'POST' || envelope.request?.path !== '/prove') {
+      this.sessions.delete(sidKey);
+      return new Response('malformed tunnel request', { status: 400 });
+    }
+    const payload = base64ToBytes(envelope.request.body);
+    const upstream = new Uint8Array([...payload, UPSTREAM_MARKER]);
+    const responsePlaintext = this.proxyResponsePlaintext ?? new TextEncoder().encode(JSON.stringify({
+      version: 1,
+      response: { status: this.upstreamStatus, headers: this.upstreamHeaders, body: bytesToBase64(upstream) },
+    }));
+    let responseCt = await session.s2c.seal(sid, responsePlaintext);
     if (this.tamperNextProxyResponse) {
       this.tamperNextProxyResponse = false;
       responseCt = responseCt.slice();

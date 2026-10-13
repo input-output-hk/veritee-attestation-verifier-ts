@@ -427,6 +427,7 @@ export interface BoundChannel {
 export interface ProveRequest {
   /** Opaque proving payload; Lace owns this shape. */
   body: Uint8Array;
+  /** AKX forwards only Content-Type (default application/octet-stream). */
   headers?: Record<string, string>;
 }
 

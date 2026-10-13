@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0 — 2026-10-13
+
+### Changed
+
+- AKX proving now uses the version-1 encrypted HTTP request/response envelopes
+  from temenos-vm #53. `prove()` sends `POST /prove`, base64-encodes the binary
+  payload inside the encrypted envelope, and returns the upstream status,
+  response headers, and decoded body. Content-Type is the only forwarded
+  request header and defaults to application/octet-stream.
+- Requires an envelope-capable deployment; the legacy raw-byte proxy protocol
+  is no longer supported. The public `prove()` API is unchanged.
+
+### Fixed
+
+- Upstream HTTP errors are returned as ordinary responses without invalidating
+  the AKX session. Malformed or unsupported response envelopes, transport
+  failures, and authentication failures invalidate the channel.
+
+### Validation
+
+- 166 automated tests passed, plus typecheck, build, and dependency checks.
+- Full six-phase live tests passed against the envelope-capable preprod and
+  mainnet deployments, each returning HTTP 200 with a 4,860-byte proof response.
+
 ## 0.2.0 — 2026-09-30
 
 First registry release: `@input-output-hk/temenos-attestation-verifier` on
