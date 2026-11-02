@@ -1,3 +1,4 @@
+import type { DemoMeasurementPin } from '../demoPin.js';
 import type {
   AttestationEvidence,
   AttestationJson,
@@ -179,6 +180,25 @@ export function buildFixtureExpectedValues(): ExpectedValues {
     },
   };
 }
+
+/**
+ * Pin matching the fixture evidence. A demo session built from this pin
+ * passes the mock local verifier's roothash cross-check.
+ */
+export const FIXTURE_DEMO_PIN: DemoMeasurementPin = {
+  launchMeasurement: FIXTURE_LAUNCH_MEASUREMENT,
+  imageId: FIXTURE_IMAGE_ID,
+  microcodeSvn: 1,
+  snpfwSvn: 1,
+  pcrs: {
+    0: hexOf(0x00, 32),
+    1: hexOf(0x01, 32),
+    2: hexOf(0x02, 32),
+    3: hexOf(0x03, 32),
+    4: hexOf(0x04, 32),
+  },
+  applicationDiskRoothash: FIXTURE_APP_DISK_ROOTHASH,
+};
 
 /** A ready-to-use config for wiring the mocked pipeline in Lace. */
 export const FIXTURE_CONFIG: VerifierConfig = {

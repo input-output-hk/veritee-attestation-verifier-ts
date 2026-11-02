@@ -1,6 +1,5 @@
 import {
   AttestationVerificationError,
-  ChannelBindingError,
   DappRevokedError,
   LocalCheckFailedError,
   WardenRejectedError,
@@ -10,11 +9,9 @@ import type { LedgerClient } from './phases/expectedValues.js';
 import type { LocalVerifier } from './phases/localVerify.js';
 import type { WardenClient } from './phases/warden.js';
 import type { ChannelBinder } from './phases/channel.js';
+import { resolveChannelBindingMaterial } from './phases/bindingMaterial.js';
 import type {
-  AttestationEvidence,
   BoundChannel,
-  ChannelBindingMaterial,
-  HexString,
   PhaseEvent,
   PhaseListener,
   ProveRequest,
@@ -22,7 +19,6 @@ import type {
   VerificationPhase,
   VerificationReport,
   VerifierConfig,
-  WebserverTls,
 } from './types.js';
 
 const DEFAULT_SESSION_TTL_MS = 60 * 60 * 1000;
@@ -168,7 +164,7 @@ export class AttestationVerifier {
     // Phase 5 — bind the channel to the attested material: the AKX epoch key
     // when the evidence carries one, else the PCR15-attested SPKI pin.
     const channel = await run('bind-channel', () => {
-      const material = this.#resolveBindingMaterial(evidence);
+      const material = resolveChannelBindingMaterial(evidence, this.#config.proofServerApiUrl);
       return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, material);
     });
 
@@ -181,51 +177,6 @@ export class AttestationVerifier {
       establishedAt: Date.now(),
     };
     return { report, channel };
-  }
-
-  /**
-   * Resolves what phase 5 binds to. The epoch key (AKX flow) is only present
-   * on evidence that phases 3–4 verified — its attestation binding is the
-   * `epoch-key-binding` local check — so handing it to the channel binder
-   * extends the same chain of trust, not a new one.
-   */
-  #resolveBindingMaterial(evidence: AttestationEvidence): ChannelBindingMaterial {
-    if (evidence.enclaveKey) {
-      return {
-        kind: 'akx-epoch-key',
-        epoch: evidence.enclaveKey.epoch,
-        epochPublic: evidence.enclaveKey.epochPublic,
-      };
-    }
-    return {
-      kind: 'spki-pin',
-      spkiSha256: this.#resolveApiSpkiPin(evidence.attestationJson.webserverTls),
-    };
-  }
-
-  /**
-   * Picks the SPKI pin for the endpoint we actually connect to: the one whose
-   * host equals the proof-server API host. Selecting by host (not a hardcoded
-   * role name) keeps the pin and the connection target from silently diverging.
-   */
-  #resolveApiSpkiPin(tls: WebserverTls): HexString {
-    let apiHost: string;
-    try {
-      apiHost = new URL(this.#config.proofServerApiUrl).hostname;
-    } catch {
-      throw new ChannelBindingError(
-        `invalid proofServerApiUrl: ${this.#config.proofServerApiUrl}`,
-      );
-    }
-    const match = Object.values(tls.endpoints).find((e) => e.host === apiHost);
-    if (match) return match.spkiSha256;
-    const available = Object.values(tls.endpoints)
-      .map((e) => e.host)
-      .join(', ');
-    throw new ChannelBindingError(
-      `attestation.json webserver_tls has no endpoint matching proof-server host '${apiHost}'` +
-        ` (available: ${available || '<none>'})`,
-    );
   }
 }
 

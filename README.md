@@ -113,6 +113,36 @@ deps.channelBinder.simulateBindingFailure = true;  // phase 5 (MITM)
 deps.channelBinder.channels[0].simulateReboot();   // mid-session CA rotation
 ```
 
+## Demo session
+
+Moth's initial integration does not call the Warden. `DemoAttestationVerifier` runs phase 1 (fresh evidence), phase 3 (the same local checks, against a pin shipped in the build), phase 5 (bind the channel), and then `prove()`. It has no ledger client and no Warden client. A report from this session has no Warden verdict.
+
+```ts
+import {
+  DemoAttestationVerifier,
+  type DemoMeasurementPin,
+} from '@input-output-hk/temenos-attestation-verifier';
+import { createMockDependencies, FIXTURE_CONFIG, FIXTURE_DEMO_PIN } from '@input-output-hk/temenos-attestation-verifier/mocks';
+
+const deps = createMockDependencies();
+const demo = new DemoAttestationVerifier(
+  {
+    evidenceProvider: deps.evidenceProvider,
+    localVerifier: deps.localVerifier,
+    channelBinder: deps.channelBinder,
+  },
+  {
+    proofServerApiUrl: FIXTURE_CONFIG.proofServerApiUrl,
+    amdRootCertificates: FIXTURE_CONFIG.amdRootCertificates,
+  },
+);
+
+const session = await demo.establishDemoSession(FIXTURE_DEMO_PIN satisfies DemoMeasurementPin);
+const response = await session.prove({ body: provingPayload });
+```
+
+The pin is the expected launch measurement, image id, SVNs, PCR 0–4, and the application-disk root hash. It must not be taken from the attestation endpoint being checked. A failed local check throws `LocalCheckFailedError` before the channel is bound.
+
 ## Component status
 
 Everything is real; the mocks exist alongside for UI integration and failure injection.
