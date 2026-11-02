@@ -1,5 +1,5 @@
 import { AttestationVerificationError, LocalCheckFailedError } from './errors.js';
-import { expectedValuesFromPin, type DemoMeasurementPin } from './demoPin.js';
+import { expectedValuesFromPin, type LocalMeasurementPin } from './localMeasurementPin.js';
 import { generateNonce, type EvidenceProvider } from './phases/evidence.js';
 import type { LocalVerifier } from './phases/localVerify.js';
 import type { ChannelBinder } from './phases/channel.js';
@@ -20,18 +20,18 @@ import type {
 const DEFAULT_SESSION_TTL_MS = 60 * 60 * 1000;
 
 /**
- * Dependencies of the demo pipeline. There is no ledger client and no Warden
- * client: expected measurements come from {@link DemoMeasurementPin}, and
- * nothing records the session.
+ * Dependencies of the local attestation pipeline. There is no ledger client
+ * and no Warden client: expected measurements come from {@link LocalMeasurementPin},
+ * and nothing records the session.
  */
-export interface DemoVerifierDependencies {
+export interface LocalAttestationDependencies {
   evidenceProvider: EvidenceProvider;
   localVerifier: LocalVerifier;
   channelBinder: ChannelBinder;
 }
 
-/** What the demo session needs besides the pin. No Warden URL, no application id. */
-export interface DemoVerifierConfig {
+/** What the local attestation session needs besides the pin. No Warden URL, no application id. */
+export interface LocalAttestationConfig {
   /** Proof-server API base URL (Caddy API hostname → :6300). */
   proofServerApiUrl: string;
   /** Shipped AMD ARK certificates. The VCEK in the quote is a leaf, never an anchor. */
@@ -41,10 +41,10 @@ export interface DemoVerifierConfig {
 }
 
 /**
- * Report of a demo session. There is no Warden verdict: the demo does not
- * call the Warden, and this type has nowhere to put a fabricated one.
+ * Report of a local attestation session. There is no Warden verdict: this
+ * session does not call the Warden, and this type has nowhere to put a fabricated one.
  */
-export interface DemoVerificationReport {
+export interface LocalAttestationReport {
   phases: PhaseEvent[];
   evidence: AttestationEvidence;
   /** Built from the pin. `ledger` is absent. */
@@ -53,27 +53,27 @@ export interface DemoVerificationReport {
   establishedAt: number;
 }
 
-/** A demo session over which /prove may be called. Re-verification repeats phases 1, 3, and 5. */
-export interface DemoVerifiedSession {
-  readonly report: DemoVerificationReport;
+/** A local attestation session over which /prove may be called. Re-verification repeats phases 1, 3, and 5. */
+export interface LocalAttestationSession {
+  readonly report: LocalAttestationReport;
   prove(request: ProveRequest): Promise<ProveResponse>;
   close(): Promise<void>;
 }
 
-const DEMO_PHASES = ['obtain-evidence', 'verify-locally', 'bind-channel'] as const satisfies readonly VerificationPhase[];
+const LOCAL_PHASES = ['obtain-evidence', 'verify-locally', 'bind-channel'] as const satisfies readonly VerificationPhase[];
 
 /**
- * Demo attestation session for a non-production client (Moth).
+ * Local attestation session.
  *
  * Runs phase 1 (fresh evidence), phase 3 (local checks against the pinned
  * measurements), phase 5 (bind the channel), then phase 6 (`prove`). It does
  * not fetch a ledger registration and it does not call the Warden.
  */
-export class DemoAttestationVerifier {
-  readonly #deps: DemoVerifierDependencies;
-  readonly #config: DemoVerifierConfig;
+export class LocalAttestationVerifier {
+  readonly #deps: LocalAttestationDependencies;
+  readonly #config: LocalAttestationConfig;
 
-  constructor(deps: DemoVerifierDependencies, config: DemoVerifierConfig) {
+  constructor(deps: LocalAttestationDependencies, config: LocalAttestationConfig) {
     this.#deps = deps;
     this.#config = config;
   }
@@ -83,10 +83,10 @@ export class DemoAttestationVerifier {
    * Throws before any network call if `pin` is not well-formed. A failed
    * local check throws {@link LocalCheckFailedError} and does not bind.
    */
-  async establishDemoSession(pin: DemoMeasurementPin, onPhase?: PhaseListener): Promise<DemoVerifiedSession> {
+  async establishLocalSession(pin: LocalMeasurementPin, onPhase?: PhaseListener): Promise<LocalAttestationSession> {
     const normalized = expectedValuesFromPin(pin);
     const { report, channel } = await this.#runPipeline(normalized, onPhase);
-    return new DemoSession(
+    return new LocalSession(
       () => this.#runPipeline(normalized, onPhase),
       report,
       channel,
@@ -98,7 +98,7 @@ export class DemoAttestationVerifier {
   async #runPipeline(
     expected: ExpectedValues,
     onPhase?: PhaseListener,
-  ): Promise<{ report: DemoVerificationReport; channel: BoundChannel }> {
+  ): Promise<{ report: LocalAttestationReport; channel: BoundChannel }> {
     const events: PhaseEvent[] = [];
     const emit = (event: PhaseEvent) => {
       events.push(event);
@@ -152,7 +152,7 @@ export class DemoAttestationVerifier {
       return this.#deps.channelBinder.bind(this.#config.proofServerApiUrl, material);
     });
 
-    const report: DemoVerificationReport = {
+    const report: LocalAttestationReport = {
       phases: events,
       evidence,
       expected,
@@ -163,17 +163,17 @@ export class DemoAttestationVerifier {
   }
 }
 
-class DemoSession implements DemoVerifiedSession {
-  #reverify: () => Promise<{ report: DemoVerificationReport; channel: BoundChannel }>;
+class LocalSession implements LocalAttestationSession {
+  #reverify: () => Promise<{ report: LocalAttestationReport; channel: BoundChannel }>;
   #channel: BoundChannel;
   #ttlMs: number;
   #onPhase: PhaseListener | undefined;
   #closed = false;
-  report: DemoVerificationReport;
+  report: LocalAttestationReport;
 
   constructor(
-    reverify: () => Promise<{ report: DemoVerificationReport; channel: BoundChannel }>,
-    report: DemoVerificationReport,
+    reverify: () => Promise<{ report: LocalAttestationReport; channel: BoundChannel }>,
+    report: LocalAttestationReport,
     channel: BoundChannel,
     ttlMs: number,
     onPhase?: PhaseListener,
@@ -216,4 +216,4 @@ class DemoSession implements DemoVerifiedSession {
   }
 }
 
-export const DEMO_VERIFICATION_PHASES: readonly VerificationPhase[] = DEMO_PHASES;
+export const LOCAL_ATTESTATION_PHASES: readonly VerificationPhase[] = LOCAL_PHASES;

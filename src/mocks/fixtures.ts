@@ -1,4 +1,4 @@
-import type { DemoMeasurementPin } from '../demoPin.js';
+import type { LocalMeasurementPin } from '../localMeasurementPin.js';
 import type {
   AttestationEvidence,
   AttestationJson,
@@ -182,10 +182,10 @@ export function buildFixtureExpectedValues(): ExpectedValues {
 }
 
 /**
- * Pin matching the fixture evidence. A demo session built from this pin
- * passes the mock local verifier's roothash cross-check.
+ * Pin matching the fixture evidence. A local attestation session built from
+ * this pin passes the mock local verifier's roothash cross-check.
  */
-export const FIXTURE_DEMO_PIN: DemoMeasurementPin = {
+export const FIXTURE_LOCAL_PIN: LocalMeasurementPin = {
   launchMeasurement: FIXTURE_LAUNCH_MEASUREMENT,
   imageId: FIXTURE_IMAGE_ID,
   microcodeSvn: 1,

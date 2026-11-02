@@ -1,10 +1,10 @@
 import type { ExpectedValues, HexString, MeasurementRecord } from './types.js';
 
 /**
- * Measurements a demo build pins locally. Phase 3 checks the quote against
+ * Measurements the caller pins locally. Phase 3 checks the quote against
  * this pin. The pin is not read from the VM and not read from the ledger.
  */
-export interface DemoMeasurementPin {
+export interface LocalMeasurementPin {
   /** 48-byte SEV-SNP launch measurement, lowercase or mixed-case hex. */
   launchMeasurement: HexString;
   /** 16-byte image id, hex. */
@@ -26,15 +26,15 @@ export interface DemoMeasurementPin {
 }
 
 /**
- * Turns a demo pin into the expected-values object phase 3 already checks.
+ * Turns a local measurement pin into the expected-values object phase 3 already checks.
  *
  * The record uses the `bare-policy` envelope so launch measurement, image id,
  * and SVNs come from the pin. There is no ledger source: `ledger` is absent,
  * and `registrationId` is all zeroes because this record was not read from
- * the chain. `revocation.revoked` is false because the demo does not consult
+ * the chain. `revocation.revoked` is false because this session does not consult
  * revocation; the field exists only to satisfy {@link ExpectedValues}.
  */
-export function expectedValuesFromPin(pin: DemoMeasurementPin): ExpectedValues {
+export function expectedValuesFromPin(pin: LocalMeasurementPin): ExpectedValues {
   const launchMeasurement = requireHex('launchMeasurement', pin.launchMeasurement, 48);
   const imageId = requireHex('imageId', pin.imageId, 16);
   const applicationDiskRoothash = requireHex('applicationDiskRoothash', pin.applicationDiskRoothash, 32);

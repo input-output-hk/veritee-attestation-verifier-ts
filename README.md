@@ -113,19 +113,19 @@ deps.channelBinder.simulateBindingFailure = true;  // phase 5 (MITM)
 deps.channelBinder.channels[0].simulateReboot();   // mid-session CA rotation
 ```
 
-## Demo session
+## Local attestation session
 
-Moth's initial integration does not call the Warden. `DemoAttestationVerifier` runs phase 1 (fresh evidence), phase 3 (the same local checks, against a pin shipped in the build), phase 5 (bind the channel), and then `prove()`. It has no ledger client and no Warden client. A report from this session has no Warden verdict.
+`LocalAttestationVerifier` runs phase 1 (fresh evidence), phase 3 (the same local checks, against a pin shipped by the caller), phase 5 (bind the channel), and then `prove()`. It has no ledger client and no Warden client. A report from this session has no Warden verdict.
 
 ```ts
 import {
-  DemoAttestationVerifier,
-  type DemoMeasurementPin,
+  LocalAttestationVerifier,
+  type LocalMeasurementPin,
 } from '@input-output-hk/temenos-attestation-verifier';
-import { createMockDependencies, FIXTURE_CONFIG, FIXTURE_DEMO_PIN } from '@input-output-hk/temenos-attestation-verifier/mocks';
+import { createMockDependencies, FIXTURE_CONFIG, FIXTURE_LOCAL_PIN } from '@input-output-hk/temenos-attestation-verifier/mocks';
 
 const deps = createMockDependencies();
-const demo = new DemoAttestationVerifier(
+const verifier = new LocalAttestationVerifier(
   {
     evidenceProvider: deps.evidenceProvider,
     localVerifier: deps.localVerifier,
@@ -137,7 +137,7 @@ const demo = new DemoAttestationVerifier(
   },
 );
 
-const session = await demo.establishDemoSession(FIXTURE_DEMO_PIN satisfies DemoMeasurementPin);
+const session = await verifier.establishLocalSession(FIXTURE_LOCAL_PIN satisfies LocalMeasurementPin);
 const response = await session.prove({ body: provingPayload });
 ```
 
