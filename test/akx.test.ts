@@ -23,7 +23,7 @@ const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 // ---------------------------------------------------------------------------
 // Cross-implementation vectors, captured from the Rust `akx` crate
-// (`cargo run --example enclave_stub -- vectors`, temenos-vm PR #16). They are
+// (`cargo run --example enclave_stub -- vectors`, veritee-vm PR #16). They are
 // the same vectors the Python reference client is tested against, so all three
 // implementations are pinned to identical byte layouts.
 // ---------------------------------------------------------------------------

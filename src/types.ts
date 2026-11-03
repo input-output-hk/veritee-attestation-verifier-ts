@@ -1,8 +1,8 @@
 /**
- * Domain types for the Proof Server × Temenos attestation verification flow.
+ * Domain types for the Proof Server × Veritee attestation verification flow.
  *
- * Terminology follows the design document "Proof Server × Temenos:
- * Attestation Verification Flow (Lace)" and temenos-warden#47.
+ * Terminology follows the design document "Proof Server × Veritee:
+ * Attestation Verification Flow (Lace)" and veritee-warden#47.
  */
 
 /** Lowercase hex string, no 0x prefix. */
@@ -35,7 +35,7 @@ export const VERIFICATION_PHASES: readonly VerificationPhase[] = [
 
 /**
  * Response of `GET https://<attestation-host>/tee_attestation?nonce=<nonce>` on
- * the Temenos attestation server built with ATTESTATION_MODE=raw-sev-snp.
+ * the Veritee attestation server built with ATTESTATION_MODE=raw-sev-snp.
  */
 export interface RawSnpAttestationResponse {
   /** Raw 1184-byte AMD SEV-SNP attestation report. */
@@ -116,7 +116,7 @@ export interface AttestationEvidence {
   tpmQuote: TpmQuote;
   /**
    * AKX epoch key served alongside the attestation (`GET /enclave-key`,
-   * temenos-vm PR #16). Present iff the evidence came from the attested-channel
+   * veritee-vm PR #16). Present iff the evidence came from the attested-channel
    * flow; switches phase 3's freshness check from `nonce-freshness` to
    * `epoch-key-binding` and phase 5 from SPKI pinning to the AKX handshake.
    */
@@ -166,7 +166,7 @@ export const REGISTERED_PCR_INDICES = [0, 1, 2, 3, 4, 12, 13] as const;
 
 /**
  * A registration's measurement record, decoded from the on-chain `Attestation`
- * struct (temenos-smart-contracts `main`, post genesis migration). This — not the Warden — is
+ * struct (veritee-smart-contracts `main`, post genesis migration). This — not the Warden — is
  * the source of expected values for Lace.
  */
 export interface MeasurementRecord {
@@ -386,7 +386,7 @@ export interface WardenVerdict {
  *  - `spki-pin`       — TLS SPKI pinning against the PCR15-attested pin from
  *                       attestation.json (`NodeTlsChannelBinder`).
  *  - `akx-epoch-key`  — the application-layer attested key exchange from
- *                       temenos-vm PR #16: the epoch Ed25519 key, already
+ *                       veritee-vm PR #16: the epoch Ed25519 key, already
  *                       bound by the verified attestation (`epoch-key-binding`
  *                       check), authenticates the session handshake
  *                       (`AkxChannelBinder`).
@@ -472,7 +472,7 @@ export type PhaseListener = (event: PhaseEvent) => void;
  */
 export interface VerifierConfig {
   /**
-   * Temenos attestation host, e.g. "attestation.<domain>". The evidence
+   * Veritee attestation host, e.g. "attestation.<domain>". The evidence
    * provider derives both endpoints from it — `https://<host>/tee_attestation`
    * and `https://<host>/attestation.json` (see `RawSnpEvidenceProvider.fromConfig`).
    */
@@ -488,9 +488,9 @@ export interface VerifierConfig {
   applicationId: HexString;
   /**
    * Base URL of the AKX attested-channel endpoints (`/enclave-key`,
-   * `/session`, `/session/complete`, `/proxy`), **HTTPS only**. The Temenos VM
+   * `/session`, `/session/complete`, `/proxy`), **HTTPS only**. The Veritee VM
    * exposes the attestation server solely through Caddy on 443 (plaintext
-   * `:8000` is firewalled); on temenos-vm `main` the route is
+   * `:8000` is firewalled); on veritee-vm `main` the route is
    * `https://attestation.<domain>/tee_attestation`. Consumed by
    * `AkxEvidenceProvider` / `AkxChannelBinder`, which reject `http:`; leave
    * unset for the SPKI-pin flow.

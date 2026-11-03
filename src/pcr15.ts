@@ -82,7 +82,7 @@ export const TLS_SPKI_EVIDENCE_DOMAIN: Uint8Array = new TextEncoder().encode(
  *   attestation.json — must already be cross-checked against the on-chain
  *   record by the caller.
  * @param boundValue the raw bytes whose SHA-256 is extended into PCR15 by the
- *   Temenos OS (the canonical `webserver_tls` JSON in SPKI mode).
+ *   Veritee OS (the canonical `webserver_tls` JSON in SPKI mode).
  * @param domain optional domain-separation prefix hashed in front of
  *   `boundValue` — pass {@link TLS_SPKI_EVIDENCE_DOMAIN} for versioned
  *   (`version: "1"`) attestation documents, omit for legacy ones.

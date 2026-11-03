@@ -34,7 +34,7 @@ const SNP_REPORT_LENGTH = 1184;
 /** Options for {@link RawSnpEvidenceProvider}. */
 export interface RawSnpEvidenceProviderOptions {
   /**
-   * The Temenos attestation host, e.g. "attestation.proofserver.wastedp.io".
+   * The Veritee attestation host, e.g. "attestation.proofserver.wastedp.io".
    * Both endpoints are derived from it unless overridden below.
    */
   host: string;
@@ -101,7 +101,7 @@ export interface AttestationJsonWire {
 }
 
 /**
- * Real {@link EvidenceProvider} for a Temenos VM running in raw SEV-SNP mode.
+ * Real {@link EvidenceProvider} for a Veritee VM running in raw SEV-SNP mode.
  * Gathers evidence only — every cryptographic check lives in phase 3.
  */
 export class RawSnpEvidenceProvider implements EvidenceProvider {

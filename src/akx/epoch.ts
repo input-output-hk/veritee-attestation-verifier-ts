@@ -3,7 +3,7 @@ import { AKX_LABEL_BYTES, concatBytes, u64be } from './transcript.js';
 
 /**
  * Epoch-tier key binding and signature verification — client-side mirror of
- * `akx::epoch` (temenos-vm PR #16).
+ * `akx::epoch` (veritee-vm PR #16).
  *
  * The enclave generates a medium-lived Ed25519 "epoch" key inside the TEE,
  * commits its public half into the SEV-SNP attestation via `report_data`

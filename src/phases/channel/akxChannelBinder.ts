@@ -26,7 +26,7 @@ import type { ChannelBinder } from '../channel.js';
 
 /**
  * Phase 5 — real {@link ChannelBinder} for the AKX attested channel
- * (temenos-vm PR #16, `docs/tls-channel-binding.md` §6.1).
+ * (veritee-vm PR #16, `docs/tls-channel-binding.md` §6.1).
  *
  * Runs the session tier of the two-tier key exchange against the attestation
  * server, authenticated by the epoch key that phases 1–4 verified (the
@@ -56,7 +56,7 @@ export interface AkxChannelBinderOptions {
   /**
    * Base URL of the AKX endpoints (`/session`, `/session/complete`, `/proxy`),
    * HTTPS only, e.g. "https://attestation.<domain>/tee_attestation" (the Caddy
-   * route fronting the attestation server on temenos-vm `main`). `http:` is
+   * route fronting the attestation server on veritee-vm `main`). `http:` is
    * rejected at construction.
    */
   akxServerUrl: string;
@@ -245,7 +245,7 @@ class AkxBoundChannel implements BoundChannel {
   }
 
   /**
-   * Sends a version-1 HTTP envelope inside the encrypted record (temenos-vm
+   * Sends a version-1 HTTP envelope inside the encrypted record (veritee-vm
    * PR #53). The DApp receives POST /prove with the binary payload. Only
    * Content-Type is forwarded, defaulting to application/octet-stream; the
    * result contains the upstream status, headers, and decoded binary body.

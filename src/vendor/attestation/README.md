@@ -1,14 +1,14 @@
 # Vendored attestation-contract bindings
 
 `contract.js` / `contract.d.ts` are the **unmodified** `compactc` output for the
-Temenos attestation contract — do not edit them by hand (in particular, never
+Veritee attestation contract — do not edit them by hand (in particular, never
 touch the `checkRuntimeVersion(...)` pin; regenerate instead). `index.js.map`
 is the accompanying source map, kept under its generated name so the
 `sourceMappingURL` comment in `contract.js` resolves.
 
 ## Provenance
 
-- **Contract source:** [`input-output-hk/temenos-smart-contracts`](https://github.com/input-output-hk/temenos-smart-contracts),
+- **Contract source:** [`input-output-hk/veritee-smart-contracts`](https://github.com/input-output-hk/veritee-smart-contracts),
   branch `main` at commit `5eb6856` (24 Sep 2026, "Merge pull request #36 from
   input-output-hk/feat/verification-table-index"), file
   `contract/src/attestation.compact`. This is the ledger contract deployed on
@@ -36,11 +36,11 @@ is the accompanying source map, kept under its generated name so the
    # With the `compact` toolchain manager (https://docs.midnight.network/relnotes/compact-tools):
    compact update 0.30.0
    compact compile +0.30.0 --skip-zk \
-     <temenos-smart-contracts>/contract/src/attestation.compact out/
+     <veritee-smart-contracts>/contract/src/attestation.compact out/
    # Or the bare compiler release:
    gh release download compactc-v0.30.0 --repo midnightntwrk/compact \
      --pattern 'compactc_v0.30.0_aarch64-darwin.zip' && unzip compactc_v0.30.0_*.zip
-   ./compactc --skip-zk <temenos-smart-contracts>/contract/src/attestation.compact out/
+   ./compactc --skip-zk <veritee-smart-contracts>/contract/src/attestation.compact out/
    ```
 
 3. Copy the generated files (renaming only, no content changes):

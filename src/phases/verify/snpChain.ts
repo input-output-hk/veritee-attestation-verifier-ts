@@ -31,8 +31,8 @@ let engineReady = false;
 function ensurePkijsEngine(): void {
   if (engineReady) return;
   pkijs.setEngine(
-    'temenos',
-    new pkijs.CryptoEngine({ name: 'temenos', crypto: globalThis.crypto }),
+    'veritee',
+    new pkijs.CryptoEngine({ name: 'veritee', crypto: globalThis.crypto }),
   );
   engineReady = true;
 }

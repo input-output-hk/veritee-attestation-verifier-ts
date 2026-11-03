@@ -14,7 +14,7 @@ import type { BoundChannel, ChannelBindingMaterial } from '../types.js';
  *    fails by construction because its SPKI won't match. Needs access to the
  *    peer certificate, so it is Node/Electron-main only.
  *
- *  - **AKX attested key exchange** (`AkxChannelBinder`, temenos-vm PR #16):
+ *  - **AKX attested key exchange** (`AkxChannelBinder`, veritee-vm PR #16):
  *    runs the two-tier handshake against the attestation server — the
  *    attested epoch key signs a transcript containing our fresh nonce, HPKE
  *    derives directional AEAD record keys, and requests tunnel end-to-end

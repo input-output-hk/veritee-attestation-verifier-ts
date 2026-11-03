@@ -1,6 +1,6 @@
 /**
- * AKX — client side of the Temenos two-tier attested key exchange
- * (temenos-vm PR #16 / issue #15, `docs/tls-channel-binding.md` §6.1).
+ * AKX — client side of the Veritee two-tier attested key exchange
+ * (veritee-vm PR #16 / issue #15, `docs/tls-channel-binding.md` §6.1).
  *
  * Transport-free crypto core, byte-compatible with the Rust `akx` crate and
  * its Python reference client. Uses only WebCrypto primitives (Ed25519,

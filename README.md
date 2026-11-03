@@ -1,8 +1,8 @@
-# temenos-attestation-verifier-ts
+# veritee-attestation-verifier-ts
 
-TypeScript client library for the **Proof Server × Temenos attestation verification flow** used by the Lace wallet ([temenos-warden#47](https://github.com/input-output-hk/temenos-warden/issues/47)).
+TypeScript client library for the **Proof Server × Veritee attestation verification flow** used by the Lace wallet ([veritee-warden#47](https://github.com/input-output-hk/veritee-warden/issues/47)).
 
-The proof server runs inside a Temenos TEE (Azure Confidential VM, AMD SEV-SNP + vTPM) in **raw SEV-SNP attestation mode**, so Lace's trust is rooted directly in AMD hardware certificates — not in the Warden and not in the cloud host.
+The proof server runs inside a Veritee TEE (Azure Confidential VM, AMD SEV-SNP + vTPM) in **raw SEV-SNP attestation mode**, so Lace's trust is rooted directly in AMD hardware certificates — not in the Warden and not in the cloud host.
 
 > **Status: all six phases real and live-validated.** Every phase has a real implementation, verified end-to-end against the preprod deployment — including a genuine ZK proof generated through the AKX attested channel. Phases 5–6 ship in two interchangeable flavors (TLS SPKI pinning and the AKX attested key exchange, see below). The mocks remain available for UI integration and failure-path testing (each mock result is flagged `mocked: true`).
 
@@ -33,10 +33,10 @@ Phase 3 checks (`LocalCheckId`), in order:
 
 **Re-verification cadence is per-session, not per-request**: `session.prove()` transparently re-runs phases 1–5 only when the channel stops being usable (SPKI: the pinned cert rotated, e.g. VM reboot / renewal; AKX: the session was dropped or desynchronised) or the session TTL elapses.
 
-## The AKX attested channel (temenos-vm#16)
+## The AKX attested channel (veritee-vm#16)
 
 The AKX flavor of phases 1/5/6 implements the client side of the **two-tier attested key
-exchange** from [temenos-vm#16](https://github.com/input-output-hk/temenos-vm/pull/16): the enclave
+exchange** from [veritee-vm#16](https://github.com/input-output-hk/veritee-vm/pull/16): the enclave
 attests a medium-lived **epoch Ed25519 key** once (`report_data = H("temenos-akx-v1" ‖ "epoch" ‖
 epoch ‖ pk_e)`, checked by the `epoch-key-binding` local check), then authenticates each session by
 signing a transcript over the client's fresh `sid`/`nonce_c`. HPKE (RFC 9180,
@@ -46,7 +46,7 @@ enclave, so no TLS pinning is needed and the whole thing runs on plain `fetch` (
 phases 5–6 possible in a browser, where the peer certificate is unreachable).
 
 AKX proving requires the version-1 HTTP envelope protocol from
-[temenos-vm#53](https://github.com/input-output-hk/temenos-vm/pull/53), now used
+[veritee-vm#53](https://github.com/input-output-hk/veritee-vm/pull/53), now used
 by both preprod and mainnet. `channel.prove({ body, headers })` encrypts
 `{ version: 1, request: { method: "POST", path: "/prove", query: [], headers,
 body: "<base64>" } }`. Only Content-Type is forwarded (case-insensitive,
@@ -71,8 +71,8 @@ Which flavor runs is decided per session by the orchestrator from the evidence
 ## Usage from Lace
 
 ```ts
-import { AttestationVerifier, type VerifierConfig } from '@input-output-hk/temenos-attestation-verifier';
-import { createMockDependencies, FIXTURE_CONFIG } from '@input-output-hk/temenos-attestation-verifier/mocks';
+import { AttestationVerifier, type VerifierConfig } from '@input-output-hk/veritee-attestation-verifier';
+import { createMockDependencies, FIXTURE_CONFIG } from '@input-output-hk/veritee-attestation-verifier/mocks';
 
 // Until real implementations land, wire the mocks (FIXTURE_CONFIG works as-is):
 const deps = createMockDependencies();
@@ -121,7 +121,7 @@ Everything is real; the mocks exist alongside for UI integration and failure inj
 |-----------|--------|
 | Types, phase interfaces, errors, orchestration & session lifecycle | **Real** — stable to integrate against |
 | **Phase 1 — `RawSnpEvidenceProvider`** (`/tee_attestation` + attestation.json) | **Real** (issue #1) |
-| **Phase 1 — `AkxEvidenceProvider`** (`/enclave-key` + attestation.json) | **Real** (temenos-vm#16) |
+| **Phase 1 — `AkxEvidenceProvider`** (`/enclave-key` + attestation.json) | **Real** (veritee-vm#16) |
 | **Phase 2 — `RealLedgerClient`** (resolve on-chain registration) | **Real** (issue #2) |
 | **Phase 3 — `RealLocalVerifier`** all 9 checks, incl. the `epoch-key-binding` AKX variant | **Real** (issue #3) |
 | **Phase 4 — `RealWardenClient`** (`verify_attestation`; verbatim bundle for AKX evidence) | **Real** (issue #4) |
@@ -133,7 +133,7 @@ Everything is real; the mocks exist alongside for UI integration and failure inj
 ### Phase 1 — obtaining evidence (real)
 
 ```ts
-import { RawSnpEvidenceProvider } from '@input-output-hk/temenos-attestation-verifier';
+import { RawSnpEvidenceProvider } from '@input-output-hk/veritee-attestation-verifier';
 
 const evidenceProvider = new RawSnpEvidenceProvider({
   host: 'attestation.proofserver.wastedp.io',
@@ -164,7 +164,7 @@ release the undici connection pool.
 ### Phase 2 — expected values from the ledger (real)
 
 ```ts
-import { RealLedgerClient } from '@input-output-hk/temenos-attestation-verifier';
+import { RealLedgerClient } from '@input-output-hk/veritee-attestation-verifier';
 
 const ledgerClient = RealLedgerClient.fromConfig(config /* { indexerUrl, pointerContractAddress } */);
 const { record, revocation, ledger } = await ledgerClient.fetchExpectedValues(config.applicationId);
@@ -182,7 +182,7 @@ Registrations are grouped on-chain by **`applicationId`** (`SHA256(temenos_app_k
 Lace — never discovered from the Warden). The client reads the contract state from the indexer over
 plain GraphQL, decodes it with `@midnight-ntwrk/compact-runtime` + the vendored Compact bindings
 (`src/vendor/attestation/` and `src/vendor/pointer/`, matching the contracts deployed from
-`temenos-smart-contracts` `main`), then returns the **latest non-revoked** registration by
+`veritee-smart-contracts` `main`), then returns the **latest non-revoked** registration by
 `issued_at`. It throws `NotRegisteredError` if the
 application has no registration, and reports `revoked: true` (→ `DappRevokedError`) if every
 registration under it is revoked. The `attestation` blob is parsed into the expected policy
@@ -205,7 +205,7 @@ transport-bound phases.
 
 Trust anchors (AMD ARKs, pointer contract address + indexer, pinned Warden TLS cert) are **shipped in Lace** via `VerifierConfig`, never fetched from the VM at runtime. The AMD anchors come from this package: `AMD_ROOT_CERTIFICATES` (ARK-Milan + ARK-Genoa, fetched from AMD KDS, fingerprint-pinned and self-signature-tested — see [`TRUST_ANCHORS.md`](TRUST_ANCHORS.md)); pass it as `amdRootCertificates` rather than copying PEMs into the wallet.
 
-**HTTPS only.** Every URL the library is given (`akxServerUrl`, `wardenUrl`, `indexerUrl`, and the derived `attestation.json` / `enclave-key` endpoints) must be `https:`; constructors reject `http:` up front (`requireHttpsUrl`). The Temenos VM exposes its attestation server only through Caddy on 443 — plaintext `:8000` is firewalled — so on temenos-vm `main` the AKX base URL is the `/tee_attestation` route, e.g. `https://attestation.<domain>/tee_attestation`. The only exception is the test-only `allowInsecureHttp` constructor option (for the local Rust `enclave_stub`), which `fromConfig` can never set.
+**HTTPS only.** Every URL the library is given (`akxServerUrl`, `wardenUrl`, `indexerUrl`, and the derived `attestation.json` / `enclave-key` endpoints) must be `https:`; constructors reject `http:` up front (`requireHttpsUrl`). The Veritee VM exposes its attestation server only through Caddy on 443 — plaintext `:8000` is firewalled — so on veritee-vm `main` the AKX base URL is the `/tee_attestation` route, e.g. `https://attestation.<domain>/tee_attestation`. The only exception is the test-only `allowInsecureHttp` constructor option (for the local Rust `enclave_stub`), which `fromConfig` can never set.
 
 ## Development
 
@@ -221,7 +221,7 @@ Layout: `src/types.ts` (domain types), `src/phases/*` (one interface per phase, 
 
 ### Installing (GitHub Packages)
 
-Published as `@input-output-hk/temenos-attestation-verifier` to GitHub Packages by the tag-driven
+Published as `@input-output-hk/veritee-attestation-verifier` to GitHub Packages by the tag-driven
 `release` workflow. Map the scope to that registry and authenticate with a token that has
 `read:packages` (in CI, `GITHUB_TOKEN`; locally, a fine-grained PAT):
 
@@ -232,7 +232,7 @@ Published as `@input-output-hk/temenos-attestation-verifier` to GitHub Packages 
 ```
 
 ```sh
-npm install @input-output-hk/temenos-attestation-verifier@^0.2.0
+npm install @input-output-hk/veritee-attestation-verifier@^0.4.0
 ```
 
 **Swapping Lace off the tarball** (`third-party/midnight-ntwrk-temenos-attestation-verifier-0.1.0.tgz`,

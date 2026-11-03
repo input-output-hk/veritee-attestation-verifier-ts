@@ -1,6 +1,6 @@
 /**
  * Directional AEAD record layer (AES-256-GCM) with monotonic sequence numbers —
- * client-side mirror of `akx::record` (temenos-vm PR #16).
+ * client-side mirror of `akx::record` (veritee-vm PR #16).
  */
 
 /** Direction tag: client → server records. */

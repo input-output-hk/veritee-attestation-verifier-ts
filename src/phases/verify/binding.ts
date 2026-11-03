@@ -111,7 +111,7 @@ export async function verifyNonceFreshness(
 
 /**
  * The fixed nonce the server's `PlatformAttester` passes to
- * `generate_attestation` when attesting an epoch key (temenos-vm PR #16,
+ * `generate_attestation` when attesting an epoch key (veritee-vm PR #16,
  * `enclave_key.rs`) — required by the raw-report path when a payload is present.
  */
 export const AKX_EPOCH_ATTESTATION_NONCE = 'temenos-akx-v1-epoch';
@@ -124,7 +124,7 @@ export const AKX_EPOCH_ATTESTATION_NONCE = 'temenos-akx-v1-epoch';
  * so user-data is the SHA-256 of the canonical `{ nonce, payload }` encoding —
  * the same binding {@link verifyNonceFreshness} checks for the classic flow.
  *
- * CAVEAT (temenos-vm PR #16 open item): the canonical `{nonce, payload}`
+ * CAVEAT (veritee-vm PR #16 open item): the canonical `{nonce, payload}`
  * encoding is inherited from the live `/tee_attestation` behaviour and both
  * inputs here are simple ASCII, but the epoch path itself has not run on a CVM
  * yet — re-confirm against a live `GET /enclave-key` before relying on it.

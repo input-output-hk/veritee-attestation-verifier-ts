@@ -168,7 +168,7 @@ describe('pcr15 recomputation (real, not mocked)', () => {
   });
 });
 
-describe('AKX flow (attested channel, temenos-vm PR #16)', () => {
+describe('AKX flow (attested channel, veritee-vm PR #16)', () => {
   it('routes phase 5 to the epoch key when the evidence carries one', async () => {
     const deps = fastMocks();
     const epochPublic = new Uint8Array(32).fill(7);

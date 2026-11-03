@@ -1,8 +1,8 @@
 /**
- * @midnight-ntwrk/temenos-attestation-verifier
+ * @input-output-hk/veritee-attestation-verifier
  *
  * Attestation verification flow for the Midnight proof server running inside
- * a Temenos TEE (Azure Confidential VM, AMD SEV-SNP + vTPM), raw SEV-SNP
+ * a Veritee TEE (Azure Confidential VM, AMD SEV-SNP + vTPM), raw SEV-SNP
  * attestation mode.
  *
  * Entry point for Lace:

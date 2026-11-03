@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0 — 2026-11-03
+
+### Changed
+
+- **Renamed Temenos to Veritee.** The package is now `@input-output-hk/veritee-attestation-verifier`
+  (the `temenos-attestation-verifier` package stays on the registry at 0.3.0 but receives no further
+  releases). Names in docs, comments, the extension UI and the demo follow suit, as do links to the
+  renamed sibling repos (veritee-vm, veritee-warden, veritee-smart-contracts). No API changes.
+  The one observable side effect: the pkijs crypto engine this library registers process-wide
+  is now named `veritee` instead of `temenos`.
+- **Wire-format labels are unchanged on purpose** so existing deployments keep verifying:
+  `temenos-akx-v1` (AKX transcript, HPKE exports and epoch report_data), `temenos-akx-v1-epoch`
+  (Warden nonce), the `temenos-tls-spki-v1\0` PCR15 domain prefix, and the on-chain `temenos_app_key`
+  field. Renaming those is a coordinated protocol change for a later release.
+
 ## 0.3.0 — 2026-10-13
 
 ### Changed

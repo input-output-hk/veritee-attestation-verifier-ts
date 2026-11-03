@@ -170,7 +170,7 @@ const stateHex = readFileSync(
 // Captured 30 Sep 2026 from the preprod indexer (`contractAction(address)
 // { state }` for CONTRACT): 16 registrations, 4 revocations, 124 anchors.
 //
-// The Temenos proof server's application id has three registrations: the
+// The Veritee proof server's application id has three registrations: the
 // oldest is revoked, the two newer ones are active — the latest active one is
 // the expected pick.
 const PROOF_SERVER_APP_ID = 'afe48970b7083e1b2855acce95a488e93a7c257a34f6275e77ac26f79ac7ad05';

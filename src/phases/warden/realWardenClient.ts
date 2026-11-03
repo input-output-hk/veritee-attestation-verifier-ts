@@ -10,7 +10,7 @@ import type { WardenClient } from '../warden.js';
  * WardenVerdict. Strictly additive: Lace's trust is rooted in phase-3's local
  * AMD-rooted verification, never in the Warden's answer.
  *
- * What the Warden checks (temenos-warden `main`, Sep 2026): the SNP report
+ * What the Warden checks (veritee-warden `main`, Sep 2026): the SNP report
  * chain and measurements, the PCR bundle and application root hash against
  * the registration named by `dapp_id`, and — only when a `nonce` is supplied —
  * the nonce/payload binding in `report_data`. It records every decision

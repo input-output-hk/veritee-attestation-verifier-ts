@@ -12,7 +12,7 @@ import {
 } from '../evidence.js';
 
 /**
- * Phase 1 for the AKX attested-channel flow (temenos-vm PR #16).
+ * Phase 1 for the AKX attested-channel flow (veritee-vm PR #16).
  *
  * Fetches, per verification session:
  *   - GET <akxServerUrl>/enclave-key → `{ epoch, epochPublic, attestation }`,
@@ -37,14 +37,14 @@ interface EnclaveKeyWireResponse {
 
 export interface AkxEvidenceProviderOptions {
   /**
-   * Base URL of the AKX endpoints, HTTPS only — the Temenos VM exposes the
-   * attestation server solely through Caddy on 443; on the current temenos-vm
+   * Base URL of the AKX endpoints, HTTPS only — the Veritee VM exposes the
+   * attestation server solely through Caddy on 443; on the current veritee-vm
    * `main` that is the `/tee_attestation` route, e.g.
    * "https://attestation.<domain>/tee_attestation". Plain `http:` is rejected.
    */
   akxServerUrl: string;
   /**
-   * The Temenos attestation host serving attestation.json, e.g.
+   * The Veritee attestation host serving attestation.json, e.g.
    * "attestation.proofserver.wastedp.io" (same field as the classic provider).
    */
   attestationHost?: string;

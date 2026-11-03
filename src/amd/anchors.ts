@@ -2,7 +2,7 @@ import type { PemString } from '../types.js';
 
 /**
  * AMD SEV-SNP trust anchors: the AMD Root Key (ARK) certificate for each
- * product line Temenos runs on. These are what `VerifierConfig.amdRootCertificates`
+ * product line Veritee runs on. These are what `VerifierConfig.amdRootCertificates`
  * should carry — see TRUST_ANCHORS.md at the repository root for provenance,
  * the fetch procedure and the recorded fingerprints.
  *

@@ -11,7 +11,7 @@ live in `src/amd/anchors.ts` and are exported as `AMD_ARK_MILAN`,
 
 AMD's SEV-SNP chain is `VCEK ← ASK ← ARK`. The **ARK** (AMD Root Key) is the
 self-signed root, one per product line. The **ASK** (AMD SEV Signing Key) is
-an intermediate signed by the ARK, and every VCEK bundle a Temenos VM serves
+an intermediate signed by the ARK, and every VCEK bundle a Veritee VM serves
 already carries ASK and ARK alongside the VCEK.
 
 We pin the ARK only. `verifyVcekChain` uses the bundle's ASK/ARK strictly for
@@ -59,7 +59,7 @@ and under `AMD_ROOT_CERTIFICATES`, and does **not** chain under
 
 ## Refreshing
 
-Only needed if AMD publishes a new product line Temenos deploys on (e.g. Turin)
+Only needed if AMD publishes a new product line Veritee deploys on (e.g. Turin)
 or, exceptionally, rotates an ARK. Fetch as above, add the constant and its
 fingerprint to `src/amd/anchors.ts`, extend the table here, add the product to
 the test, and note it in the changelog. Revocation checking against the AMD

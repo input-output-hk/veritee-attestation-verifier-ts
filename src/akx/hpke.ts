@@ -4,9 +4,9 @@ import { concatBytes } from './transcript.js';
  * HPKE (RFC 9180) — sender side + secret export only, for the suite
  * `DHKEM(X25519, HKDF-SHA256)` / `HKDF-SHA256` / `AES-256-GCM` (mode Base).
  *
- * Client-side mirror of `akx::session`'s HPKE use (temenos-vm PR #16), spelled
+ * Client-side mirror of `akx::session`'s HPKE use (veritee-vm PR #16), spelled
  * out over WebCrypto primitives — exactly like the Python reference
- * (`deployment/temenos/attested_channel.py`) — so the same code runs in Node
+ * (`deployment/veritee/attested_channel.py`) — so the same code runs in Node
  * (≥20) and Chromium (Secure Curves in WebCrypto). Only the pieces the client
  * needs exist: encapsulate to the enclave's session key and export the two
  * directional record keys.

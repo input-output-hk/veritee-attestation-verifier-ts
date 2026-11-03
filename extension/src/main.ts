@@ -1,12 +1,12 @@
 /**
- * Lace × Temenos — LIVE attestation verification (phases 1–6), issue #14 follow-up.
+ * Lace × Veritee — LIVE attestation verification (phases 1–6), issue #14 follow-up.
  *
  * Runs inside a browser extension page — the runtime Lace actually uses — so it
  * mirrors Lace closely: `host_permissions` let it fetch the proof server
  * cross-origin (no CORS wall), the ledger decode runs the real `compact-runtime`
  * WASM, and the AMD/TPM verification runs WebCrypto + pkijs. No mocks.
  *
- * ALL SIX phases run live via the AKX attested channel (temenos-vm#16): the
+ * ALL SIX phases run live via the AKX attested channel (veritee-vm#16): the
  * epoch attestation from GET /enclave-key feeds phases 1–4 (with the
  * `epoch-key-binding` check replacing nonce freshness), and phases 5–6 run the
  * real handshake + AEAD record layer — deliberately WebCrypto/fetch-only, so
@@ -31,7 +31,7 @@ import { ZSWAP_PROVE_PAYLOAD_B64 } from './prove-payload.js';
 const CONFIG = {
   attestationHost: 'attestation.proofserver.wastedp.io',
   // Caddy fronts the attestation server (:8000 inside the VM) on 443 under
-  // /tee_attestation; plaintext :8000 is firewalled on temenos-vm main.
+  // /tee_attestation; plaintext :8000 is firewalled on veritee-vm main.
   akxServerUrl: 'https://attestation.proofserver.wastedp.io/tee_attestation',
   applicationId: 'afe48970b7083e1b2855acce95a488e93a7c257a34f6275e77ac26f79ac7ad05',
   pointerContractAddress: 'a58974f1cacda177edfea3bdc76c1cd48d5e3107b9a543b9d65cee6b454c9122',
@@ -43,9 +43,9 @@ const CONFIG_FIELDS: { key: keyof typeof CONFIG; label: string }[] = [
   { key: 'attestationHost', label: 'Proof Server Attestation Host' },
   { key: 'akxServerUrl', label: 'AKX attested-channel server (enclave-key / session / proxy)' },
   { key: 'applicationId', label: 'Proof Server Application ID (SHA-256 of app key)' },
-  { key: 'pointerContractAddress', label: 'Temenos pointer contract (names the ledger contract)' },
+  { key: 'pointerContractAddress', label: 'Veritee pointer contract (names the ledger contract)' },
   { key: 'indexerUrl', label: 'Midnight Indexer (GraphQL)' },
-  { key: 'wardenUrl', label: 'Temenos Warden' },
+  { key: 'wardenUrl', label: 'Veritee Warden' },
 ];
 
 type PhaseId =
