@@ -21,19 +21,29 @@ const PROJECT_ID = process.env['LEDGER_LIVE_INDEXER_PROJECT_ID'];
 
 // Blockfrost wants the project token in a `project_id` header. Injected here
 // rather than configured, so no credential handling lands in the library.
-const fetchImpl: typeof fetch = PROJECT_ID
-  ? (input, init) =>
-      fetch(input, {
-        ...init,
-        headers: { ...(init?.headers as Record<string, string> | undefined), project_id: PROJECT_ID },
-      })
-  : fetch;
+// The header is only ever attached to a blockfrost.io host, so an exported
+// token can't leak to the default public indexer, and the merge goes through
+// `Headers` so any HeadersInit shape keeps its content-type. Without a token
+// no fetch is injected and the library binds globalThis.fetch itself.
+const isBlockfrost = (input: RequestInfo | URL): boolean => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const host = new URL(url).hostname;
+  return host === 'blockfrost.io' || host.endsWith('.blockfrost.io');
+};
+const fetchImpl: typeof fetch | undefined = PROJECT_ID
+  ? (input, init) => {
+      if (!isBlockfrost(input)) return fetch(input, init);
+      const headers = new Headers(init?.headers);
+      headers.set('project_id', PROJECT_ID);
+      return fetch(input, { ...init, headers });
+    }
+  : undefined;
 
 describe.skipIf(!LIVE)('ledger live (preprod pointer → ledger)', () => {
   it('resolves the pointer and finds an active registration', { timeout: 120_000 }, async () => {
     const client = RealLedgerClient.fromConfig(
       { indexerUrl: INDEXER, pointerContractAddress: POINTER },
-      { fetchImpl },
+      fetchImpl ? { fetchImpl } : {},
     );
     const source = await client.resolveLedger();
     expect(source.pointerAddress).toBe(POINTER);
