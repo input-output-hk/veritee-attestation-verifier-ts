@@ -23,7 +23,7 @@ export interface ContractStateSource {
  * revocations we consume. The `anchors` map (batch Merkle roots over off-chain
  * verification records) is not read here: it is not part of the registration
  * trust decision. Uses the vendored Compact bindings + compact-runtime,
- * exactly as the temenos-explorer backend does. Exported so tests can decode a
+ * exactly as the veritee-explorer backend does. Exported so tests can decode a
  * captured on-chain state fixture without any network.
  */
 export function decodeLedgerFromStateHex(stateHex: string): DecodedLedger {

@@ -1,7 +1,7 @@
 # Vendored pointer-contract bindings
 
 `contract.js` / `contract.d.ts` are the **unmodified** `compactc` output for the
-Temenos pointer contract (sc-pointer) — do not edit them by hand (never touch
+Veritee pointer contract (sc-pointer) — do not edit them by hand (never touch
 the `checkRuntimeVersion(...)` pin; regenerate instead). `index.js.map` is the
 accompanying source map, kept under its generated name.
 
@@ -13,7 +13,7 @@ sealed `admin` key that gates `update`.
 
 ## Provenance
 
-- **Contract source:** [`input-output-hk/temenos-smart-contracts`](https://github.com/input-output-hk/temenos-smart-contracts),
+- **Contract source:** [`input-output-hk/veritee-smart-contracts`](https://github.com/input-output-hk/veritee-smart-contracts),
   branch `main` at commit `5eb6856` (24 Sep 2026), file `contract/src/pointer.compact`.
 - **Deployed on preprod at** `a58974f1cacda177edfea3bdc76c1cd48d5e3107b9a543b9d65cee6b454c9122`
   (`update_count` 2 at capture time, naming

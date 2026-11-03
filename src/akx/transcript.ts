@@ -1,11 +1,11 @@
 import { sha256 } from '../pcr15.js';
 
 /**
- * AKX transcript hashing — mirror of `akx::transcript` (temenos-vm PR #16).
+ * AKX transcript hashing — mirror of `akx::transcript` (veritee-vm PR #16).
  *
  * Domain-separated, length-prefixed hashing over the handshake fields. Every
  * byte layout here MUST match the Rust `akx` crate (and its Python mirror,
- * `deployment/temenos/attested_channel.py`); drift is caught by the vectors in
+ * `deployment/veritee/attested_channel.py`); drift is caught by the vectors in
  * test/akx.test.ts, captured from the Rust crate's `enclave_stub vectors`.
  */
 

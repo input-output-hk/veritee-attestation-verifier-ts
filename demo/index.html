@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lace × Temenos — Attestation Verification Simulator</title>
+    <title>Lace × Veritee — Attestation Verification Simulator</title>
     <style>
       :root {
         /* Lace brand — light "light-wallet" theme + the signature gold→pink gradient. */
@@ -144,7 +144,7 @@
         </defs>
       </svg>
       <div class="brand">
-        <span class="wordmark"><b>lace</b> × Temenos</span>
+        <span class="wordmark"><b>lace</b> × Veritee</span>
         <span class="tagline">See how attestation <em>verification</em> runs before every proof.</span>
       </div>
     </header>
@@ -251,13 +251,20 @@
         () => this.#deps.evidenceProvider.obtainEvidence(nonce),
         () => `nonce=${nonce.slice(0, 16)}\u2026`
       );
-      const expected = await run("fetch-expected-values", async () => {
-        const values = await this.#deps.ledgerClient.fetchExpectedValues(this.#config.applicationId);
-        if (values.revocation.revoked) {
-          throw new DappRevokedError(this.#config.applicationId, values.revocation.reason);
-        }
-        return values;
-      });
+      const expected = await run(
+        "fetch-expected-values",
+        async () => {
+          const values = await this.#deps.ledgerClient.fetchExpectedValues(this.#config.applicationId);
+          if (values.revocation.revoked) {
+            throw new DappRevokedError(this.#config.applicationId, values.revocation.reason);
+          }
+          return values;
+        },
+        // Name the registration and, when resolved through the pointer, the
+        // ledger contract it came from — so a checklist can show *which* chain
+        // state was trusted, not just that some state was.
+        (values) => `registration=${values.record.registrationId.slice(0, 16)}\u2026` + (values.ledger ? ` ledger=${values.ledger.ledgerAddress.slice(0, 16)}\u2026 (pointer update #${values.ledger.pointerUpdateCount})` : "")
+      );
       const localVerification = await run("verify-locally", async () => {
         const result = await this.#deps.localVerifier.verify(
           evidence,
@@ -479,6 +486,9 @@
       deployment_url: "https://api.mock.local",
       application_id: FIXTURE_APPLICATION_ID,
       attestation_domain_name: "attestation.mock.local",
+      attestation_url: "https://attestation.mock.local/tee_attestation",
+      address: "https://api.mock.local",
+      tls_mode: "internal",
       public_key: "MOCK-PUBKEY"
     };
     const policyRaw = {
@@ -513,16 +523,26 @@
         deploymentUrl: "https://api.mock.local",
         applicationId: FIXTURE_APPLICATION_ID,
         attestationDomainName: "attestation.mock.local",
+        attestationUrl: "https://attestation.mock.local/tee_attestation",
+        address: "https://api.mock.local",
+        tlsMode: "internal",
         publicKey: "MOCK-PUBKEY",
         raw: appDetails
       },
       attestationBlob: new TextEncoder().encode(JSON.stringify(policyRaw))
     };
   }
+  var FIXTURE_POINTER_CONTRACT_ADDRESS = "a5".repeat(32);
+  var FIXTURE_LEDGER_CONTRACT_ADDRESS = "b4".repeat(32);
   function buildFixtureExpectedValues() {
     return {
       record: buildFixtureMeasurementRecord(),
-      revocation: { revoked: false }
+      revocation: { revoked: false },
+      ledger: {
+        pointerAddress: FIXTURE_POINTER_CONTRACT_ADDRESS,
+        ledgerAddress: FIXTURE_LEDGER_CONTRACT_ADDRESS,
+        pointerUpdateCount: 1
+      }
     };
   }
   var FIXTURE_CONFIG = {
@@ -530,7 +550,7 @@
     proofServerApiUrl: "https://api.mock.local",
     wardenUrl: "https://warden.mock.local",
     applicationId: FIXTURE_APPLICATION_ID,
-    attestationContractAddress: "0200mockattestationcontractaddress",
+    pointerContractAddress: FIXTURE_POINTER_CONTRACT_ADDRESS,
     indexerUrl: "https://indexer.mock.local",
     amdRootCertificates: FIXTURE_AMD_ROOT_CERTIFICATES,
     wardenTlsCertificate: FIXTURE_WARDEN_TLS_CERTIFICATE
@@ -616,7 +636,8 @@
       }
       return {
         verified: true,
-        onChainRecordId: "mock-verification-record-0001",
+        recordingJobId: "mock-recording-job-0001",
+        callId: "mock-call-0001",
         detail: "mock: warden accepted"
       };
     }

@@ -5,7 +5,7 @@ import type { HexString } from '../../types.js';
 import { ledger as pointerLedger } from '../../vendor/pointer/contract.js';
 
 /**
- * Decoded state of the Temenos pointer contract (sc-pointer): the one
+ * Decoded state of the Veritee pointer contract (sc-pointer): the one
  * never-redeployed address Lace bakes. Its `current` cell names the attestation
  * ledger contract to read; `history` is the append-only lineage of every
  * address it has ever named, indexed by sequence number.

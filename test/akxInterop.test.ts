@@ -7,16 +7,16 @@ import { reportDataFor, transcriptHash, verifyEpochSig } from '../src/akx/index.
 
 /**
  * End-to-end interop against the REAL Rust `akx` crypto, via the crate's
- * `enclave_stub` example (temenos-vm, `server/akx/examples/enclave_stub.rs`) —
+ * `enclave_stub` example (veritee-vm, `server/akx/examples/enclave_stub.rs`) —
  * the same harness the Python reference client is tested against. This is the
  * authoritative HPKE interop check: prove() round-trips only if TS and Rust
  * derive identical record keys.
  *
- * Use the HTTP-envelope-aware stub from temenos-vm PR #53 (the legacy
+ * Use the HTTP-envelope-aware stub from veritee-vm PR #53 (the legacy
  * raw-byte echo stub is incompatible). Build it and set AKX_ENCLAVE_STUB:
  *
- *   cd <temenos-vm>/server/akx && cargo build --example enclave_stub
- *   AKX_ENCLAVE_STUB=<temenos-vm>/server/akx/target/debug/examples/enclave_stub npm test
+ *   cd <veritee-vm>/server/akx && cargo build --example enclave_stub
+ *   AKX_ENCLAVE_STUB=<veritee-vm>/server/akx/target/debug/examples/enclave_stub npm test
  *
  * Skipped (like the Python suite) when the binary is unavailable.
  */

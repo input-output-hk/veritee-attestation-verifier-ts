@@ -19,14 +19,14 @@ import {
  * is free to reject). Closes the deploy-blocked verification items:
  *
  *  - the canonical `{nonce, payload}` user-data encoding of the epoch-key
- *    binding (temenos-vm#16 open item) — asserted by `epoch-key-binding`;
+ *    binding (veritee-vm#16 open item) — asserted by `epoch-key-binding`;
  *  - the live epoch signature verifying over a real handshake transcript.
  *
  * Enable with:
  *   AKX_LIVE_URL=https://attestation.<domain>/tee_attestation npm test
  * (attestation.json host defaults to the AKX hostname over https.)
  * The final proving round-trip assumes the DApp behind /proxy is a proof
- * server; against any other Temenos DApp (e.g. the indexer) set
+ * server; against any other Veritee DApp (e.g. the indexer) set
  * AKX_LIVE_PROVE=0 to skip it.
  */
 
