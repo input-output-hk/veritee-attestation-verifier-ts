@@ -121,8 +121,8 @@ deps.channelBinder.channels[0].simulateReboot();   // mid-session CA rotation
 import {
   LocalAttestationVerifier,
   type LocalMeasurementPin,
-} from '@input-output-hk/temenos-attestation-verifier';
-import { createMockDependencies, FIXTURE_CONFIG, FIXTURE_LOCAL_PIN } from '@input-output-hk/temenos-attestation-verifier/mocks';
+} from '@input-output-hk/veritee-attestation-verifier';
+import { createMockDependencies, FIXTURE_CONFIG, FIXTURE_LOCAL_PIN } from '@input-output-hk/veritee-attestation-verifier/mocks';
 
 const deps = createMockDependencies();
 const verifier = new LocalAttestationVerifier(
