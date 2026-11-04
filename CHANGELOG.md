@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 — 2026-11-04
+
+### Added
+
+- **Local attestation session.** `LocalAttestationVerifier.establishLocalSession(pin)` runs
+  phase 1 (fresh evidence), phase 3 (the same nine AMD-rooted local checks) and phase 5 (bind the
+  channel), then `prove()`, against a `LocalMeasurementPin` supplied by the caller: launch
+  measurement, image id, microcode and SNP-firmware SVNs, PCR 0–4 and the application-disk root
+  hash. It has no ledger client and no Warden client, and its report has no `wardenVerdict`.
+  For wallets that check the attestation on the machine holding the keys (Moth). Also exported:
+  `expectedValuesFromPin`, `LOCAL_ATTESTATION_PHASES`, the `Local*` types and `FIXTURE_LOCAL_PIN`.
+- Opt-in end-to-end test against the preview proof server
+  (`LOCAL_LIVE_HOST=attestation.proofserver.preview.wastedp.io npm test`), pinned to the
+  measurements of the server's Veritee registration.
+
+### Changed
+
+- The channel-binding material helper moved to `src/phases/bindingMaterial.ts` so both sessions
+  pick the SPKI pin or AKX epoch key the same way. No behaviour change: the six-phase Lace session
+  is untouched and this release is additive-only.
+
 ## 0.4.0 — 2026-11-03
 
 ### Changed

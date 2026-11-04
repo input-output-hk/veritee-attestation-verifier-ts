@@ -262,7 +262,7 @@ Published as `@input-output-hk/veritee-attestation-verifier` to GitHub Packages 
 ```
 
 ```sh
-npm install @input-output-hk/veritee-attestation-verifier@^0.4.0
+npm install @input-output-hk/veritee-attestation-verifier@^0.5.0
 ```
 
 **Swapping Lace off the tarball** (`third-party/midnight-ntwrk-temenos-attestation-verifier-0.1.0.tgz`,
