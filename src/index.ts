@@ -11,6 +11,12 @@
  *   const session = await verifier.establishVerifiedSession(onPhase);
  *   const response = await session.prove({ body });
  *
+ * Local attestation entry point (pinned measurements, no Warden):
+ *
+ *   const verifier = new LocalAttestationVerifier(deps, config);
+ *   const session = await verifier.establishLocalSession(pin, onPhase);
+ *   const response = await session.prove({ body });
+ *
  * Mocked dependencies for integration: import from './mocks' or the
  * `/mocks` subpath export.
  */
@@ -29,6 +35,15 @@ export {
   type VerifierDependencies,
   type VerifiedSession,
 } from './verifier.js';
+export {
+  LocalAttestationVerifier,
+  LOCAL_ATTESTATION_PHASES,
+  type LocalAttestationDependencies,
+  type LocalAttestationConfig,
+  type LocalAttestationReport,
+  type LocalAttestationSession,
+} from './localAttestationVerifier.js';
+export { expectedValuesFromPin, type LocalMeasurementPin } from './localMeasurementPin.js';
 export {
   generateNonce,
   parseAttestationJsonWire,

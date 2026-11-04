@@ -113,6 +113,36 @@ deps.channelBinder.simulateBindingFailure = true;  // phase 5 (MITM)
 deps.channelBinder.channels[0].simulateReboot();   // mid-session CA rotation
 ```
 
+## Local attestation session
+
+`LocalAttestationVerifier` runs phase 1 (fresh evidence), phase 3 (the same local checks, against a pin shipped by the caller), phase 5 (bind the channel), and then `prove()`. It has no ledger client and no Warden client. A report from this session has no Warden verdict.
+
+```ts
+import {
+  LocalAttestationVerifier,
+  type LocalMeasurementPin,
+} from '@input-output-hk/veritee-attestation-verifier';
+import { createMockDependencies, FIXTURE_CONFIG, FIXTURE_LOCAL_PIN } from '@input-output-hk/veritee-attestation-verifier/mocks';
+
+const deps = createMockDependencies();
+const verifier = new LocalAttestationVerifier(
+  {
+    evidenceProvider: deps.evidenceProvider,
+    localVerifier: deps.localVerifier,
+    channelBinder: deps.channelBinder,
+  },
+  {
+    proofServerApiUrl: FIXTURE_CONFIG.proofServerApiUrl,
+    amdRootCertificates: FIXTURE_CONFIG.amdRootCertificates,
+  },
+);
+
+const session = await verifier.establishLocalSession(FIXTURE_LOCAL_PIN satisfies LocalMeasurementPin);
+const response = await session.prove({ body: provingPayload });
+```
+
+The pin is the expected launch measurement, image id, SVNs, PCR 0–4, and the application-disk root hash. It must not be taken from the attestation endpoint being checked. A failed local check throws `LocalCheckFailedError` before the channel is bound.
+
 ## Component status
 
 Everything is real; the mocks exist alongside for UI integration and failure injection.
