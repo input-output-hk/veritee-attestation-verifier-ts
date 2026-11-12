@@ -15,7 +15,7 @@ Six phases per session, run in order by `AttestationVerifier`:
 | 1 | `obtain-evidence` | `EvidenceProvider` | Classic (`RawSnpEvidenceProvider`): `GET https://<attestation-host>/tee_attestation?nonce=<fresh nonce>` → `{ report, vcek, runtime_data }` (+ quote). AKX (`AkxEvidenceProvider`): `GET <akx-server>/enclave-key` → the epoch-cached attestation binding the enclave's epoch Ed25519 key. Both also fetch `attestation.json` (`webserver_tls` SPKI pins, `application_disk_roothash`) |
 | 2 | `fetch-expected-values` | `LedgerClient` | Query the attestation contract (via the indexer) and resolve the **latest non-revoked** registration grouped under the baked `applicationId` |
 | 3 | `verify-locally` | `LocalVerifier` | Nine hard-failure checks rooted in the shipped AMD ARK (`AMD_ROOT_CERTIFICATES`) — see below |
-| 4 | `warden-verify` | `WardenClient` | `POST /dapps/verify_attestation` (defense-in-depth; every decision is recorded off-chain and anchored on-chain per batch, hence per-session cadence). AKX evidence is forwarded verbatim without a nonce — the Warden then checks measurements only; the epoch-key binding is phase 3's job |
+| 4 | `warden-verify` | `WardenClient` | `POST /dapps/verify_attestation` (defense-in-depth; every decision is recorded off-chain and anchored on-chain per batch, hence per-session cadence). AKX evidence is forwarded with its epoch-binding nonce and payload; the caller-pinned application ID accompanies the registration ID |
 | 5 | `bind-channel` | `ChannelBinder` | SPKI (`NodeTlsChannelBinder`, Node/Electron-main): open TLS to the proof-server API host; the presented cert's SPKI must match the PCR15-attested pin. AKX (`AkxChannelBinder`, plain `fetch` — browser-capable): session handshake signed by the attested epoch key → HPKE → directional AEAD record keys |
 | 6 | `prove` | `BoundChannel.prove()` | SPKI: `POST /prove` (never `/prove-tx`) over the pinned connection. AKX: a version-1 HTTP envelope travels as an AEAD record through `POST /proxy`; the enclave forwards `POST /prove` and encrypts an envelope with the upstream status, headers, and body |
 
@@ -208,11 +208,16 @@ fail-closed: an unreadable or undecodable pointer, or one naming no address, fai
 is no fallback to a cached or baked ledger address. A ledger redeploy (key rotation, circuit
 change) therefore needs a pointer update, not a Lace release.
 
+The reader requires ledger 9 serialized state and OS registry schema 1. Older
+serialized formats, the previous registration-contract layout, and unknown schemas
+are rejected; there is no compatibility fallback. The pointer must name the intended
+OS-registry contract. Updating its address does not update the SDK's generated bindings.
+
 Registrations are grouped on-chain by **`applicationId`** (`SHA256(temenos_app_key)`, baked into
 Lace — never discovered from the Warden). The client reads the contract state from the indexer over
 plain GraphQL, decodes it with `@midnight-ntwrk/compact-runtime` + the vendored Compact bindings
-(`src/vendor/attestation/` and `src/vendor/pointer/`, matching the contracts deployed from
-`veritee-smart-contracts` `main`), then returns the **latest non-revoked** registration by
+(`src/vendor/attestation/` and `src/vendor/pointer/`, compiled with Compact 0.36.0 /
+compact-runtime 0.21.0 for the staging OS-registry contract), then returns the **latest non-revoked** registration by
 `issued_at`. It throws `NotRegisteredError` if the
 application has no registration, and reports `revoked: true` (→ `DappRevokedError`) if every
 registration under it is revoked. The `attestation` blob is parsed into the expected policy
@@ -229,7 +234,7 @@ transport-bound phases.
   - **3a (done, `RealLocalVerifier` checks 1–5)** — fixed-offset `DataView` parser for the 1184-byte SNP report; ECDSA-P384/SHA-384 report-signature verify via WebCrypto; VCEK chain via [`pkijs`](https://github.com/PeculiarVentures/PKI.js) whose **trust anchor is always a shipped `amdRootCertificates` cert** (the pinned ARK suffices; the response ASK/ARK are used only as path-building intermediates, never as anchors) + VCEK↔report (HWID/TCB) binding; report_data↔runtime_data binding; canonical nonce freshness; HCLAkPub extraction; report-fields-vs-record (handles both `bare-policy` and `raw-sev-snp` on-chain blobs).
   - **3b (done, checks 6–9)** — big-endian `TPMS_ATTEST`/`TPMT_SIGNATURE` parsers (TPM 2.0 spec Part 2); RSASSA-PKCS1-v1_5 quote-signature verify against the HCLAkPub (WebCrypto); pcr-digest coverage (the returned PCR bank must hash to the quote's `pcrDigest`); PCR 0–4 vs record; PCR15 recompute (`computeExpectedPcr15` with the canonical `webserver_tls` bound value). All confirmed end-to-end against live evidence.
   - Follow-up: AMD KDS CRL / revocation checking (deferred).
-- **Phase 4** — ✅ done (`RealWardenClient`, issue #4): reconstructs the `tee_attestation` from the parsed evidence (classic, with `nonce`) or forwards the served bundle verbatim (AKX, no nonce) and POSTs `/dapps/verify_attestation`. The Warden verifies the chain, measurements, PCRs and root hash against the registration; with no nonce it skips the `report_data` binding (there is no request field for the AKX epoch-key expectation — the epoch-key binding is enforced locally in phase 3). It returns `202 { verified, call_id, verification_recording: { job_id } }`; the verdict exposes `callId` and `recordingJobId`. The Warden signs nothing (its Schnorr surface was removed). Pinning the Warden TLS cert is the caller's transport concern (injectable `fetchImpl`).
+- **Phase 4** — `RealWardenClient.fromConfig(config)` sends the registration ID and the caller-pinned `config.applicationId` as `expected_application_id`. Classic evidence carries the client nonce. AKX evidence is forwarded verbatim with `nonce: "temenos-akx-v1-epoch"` and `payload: base64(report_data_for(epoch, epochPublic))`, matching the CLI. Warden verifies the epoch binding as well as its registered measurements and OS policy; session freshness comes from the signed phase-5 challenge. The response exposes `callId` and `recordingJobId`. The Warden signs nothing. Warden TLS pinning remains the caller's transport concern (`fetchImpl`).
 - **Phases 5–6** — ✅ done twice: `NodeTlsChannelBinder` (SPKI pin; needs the peer certificate, so Node/Electron main) and `AkxChannelBinder` (AKX attested channel; plain `fetch`, browser-capable). The orchestrator selects per session via `ChannelBindingMaterial` resolved from the evidence.
 - Open follow-ups: expose a general channel request API for multi-endpoint flows (`/check`, health GETs) using the VM's HTTP envelope protocol; AMD KDS CRL / revocation checking (deferred); the canonical public route for the AKX endpoints (today Caddy's `/tee_attestation*` prefix-strip) is a VM/Lace owner decision.
 
@@ -303,7 +308,7 @@ providers — the runtime Lace itself uses:
   WebCrypto + pkijs, against the package's `AMD_ROOT_CERTIFICATES` and the on-chain registration.
 - **Phase 4** — `RealWardenClient` POSTs `/dapps/verify_attestation` (defense-in-depth). Shown
   **best-effort/non-blocking** here: trust is rooted in phase 3; for AKX evidence the Warden checks
-  measurements only (no nonce to bind). Every decision is recorded off-chain and anchored on-chain per batch.
+  measurements and epoch-key binding. Every decision is recorded off-chain and anchored on-chain per batch.
 - **Phase 5** — `AkxChannelBinder` runs the live AKX handshake: the attested epoch key signs a
   transcript over our fresh `nonce_c`, HPKE derives the AES-256-GCM record keys.
 - **Phase 6** — a **real zswap proving request** (a replayable single-output circuit call embedded

@@ -166,7 +166,7 @@ export const REGISTERED_PCR_INDICES = [0, 1, 2, 3, 4, 12, 13] as const;
 
 /**
  * A registration's measurement record, decoded from the on-chain `Attestation`
- * struct (veritee-smart-contracts `main`, post genesis migration). This — not the Warden — is
+ * struct in the schema-1 OS registry. This — not the Warden — is
  * the source of expected values for Lace.
  */
 export interface MeasurementRecord {

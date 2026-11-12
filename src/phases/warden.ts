@@ -8,8 +8,8 @@ import type { AttestationEvidence, WardenVerdict } from '../types.js';
  * certificate. This is strictly additive to phase 3: Lace's trust is rooted
  * in the local, AMD-rooted verification, not in the Warden's answer.
  *
- * Note: each call writes an on-chain verification record — which is why the
- * cadence is per-session, not per-/prove-request.
+ * Each call queues an off-chain verification record for batch anchoring;
+ * the cadence is per-session, not per-/prove-request.
  */
 export interface WardenClient {
   verifyAttestation(registrationId: string, evidence: AttestationEvidence): Promise<WardenVerdict>;

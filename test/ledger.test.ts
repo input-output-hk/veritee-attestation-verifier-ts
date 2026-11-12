@@ -159,7 +159,7 @@ describe('RealLedgerClient selection', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Real decode — captured live preprod contract state (compact-runtime), no network
+// Real decode — ledger 9 OS-registry fixture (compact-runtime), no network
 // ---------------------------------------------------------------------------
 
 const stateHex = readFileSync(
@@ -167,8 +167,9 @@ const stateHex = readFileSync(
   'utf8',
 ).trim();
 
-// Captured 30 Sep 2026 from the preprod indexer (`contractAction(address)
-// { state }` for CONTRACT): 16 registrations, 4 revocations, 124 anchors.
+// Public values captured on 30 Sep 2026, re-encoded for ledger 9 in a
+// synthetic schema-1 registry: 16 registrations, 4 revocations, 124 anchors.
+// The OS maps are initially empty; this is not a fresh live-state capture.
 //
 // The Veritee proof server's application id has three registrations: the
 // oldest is revoked, the two newer ones are active — the latest active one is
@@ -182,7 +183,7 @@ const RECOVERY_APP_ID = '0e103fbf0b9f57e7cd4e21bfc4087668c7e25602eecc1e48ef88327
 const RECOVERY_LATEST = 'b9a6f2d22af16fd9927e696190713d92682950bcf5996cb2c989b63cb60b7f30';
 const RECOVERY_REVOKED = '26cf4ee739ae78213073a6a8c686b1beb4884e44a0203df175fdab0d8ec21fb6';
 
-describe('decodeLedgerFromStateHex (captured preprod state)', () => {
+describe('decodeLedgerFromStateHex (ledger 9 OS-registry fixture)', () => {
   it('decodes the on-chain ledger with attestations and revocations', () => {
     const ledger = decodeLedgerFromStateHex(stateHex);
     expect(ledger.attestations.length).toBe(16);

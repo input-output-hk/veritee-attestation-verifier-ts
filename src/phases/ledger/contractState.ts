@@ -38,8 +38,25 @@ export function decodeLedgerFromStateHex(stateHex: string): DecodedLedger {
       { cause },
     );
   }
-  const contractState = ContractState.deserialize(bytes);
-  const ledger = attestationLedger(contractState.data);
+  let ledger: ReturnType<typeof attestationLedger>;
+  try {
+    const contractState = ContractState.deserialize(bytes);
+    // Schema 1 has seven storage slots. Reject a different layout before
+    // reading its maps; there is deliberately no legacy decoder fallback.
+    if (contractState.data.state.asArray()?.length !== 7) {
+      throw new Error('unsupported registration contract layout');
+    }
+    ledger = attestationLedger(contractState.data);
+    if (ledger.registry_schema !== 1n) {
+      throw new Error('unsupported OS registry schema');
+    }
+  } catch (cause) {
+    throw new AttestationVerificationError(
+      'fetch-expected-values',
+      'failed to decode ledger 9 OS registry state (schema 1 required)',
+      { cause },
+    );
+  }
 
   // The vendored iterator decodes all entries eagerly. Surface a clear error
   // (not a cryptic CompactError) if the bindings don't match the deployed
@@ -78,7 +95,7 @@ export function decodeLedgerFromStateHex(stateHex: string): DecodedLedger {
   return { attestations, revocations };
 }
 
-/** GraphQL query for a contract's serialized public state (Midnight indexer v3). */
+/** GraphQL query for the current indexer's serialized public contract state. */
 const STATE_QUERY =
   'query ContractState($address: String!) { contractAction(address: $address) { state } }';
 
@@ -88,7 +105,7 @@ interface GraphQlStateResponse {
 }
 
 export interface GraphQlContractStateSourceOptions {
-  /** Indexer GraphQL endpoint, e.g. https://indexer.preprod.midnight.network/api/v3/graphql */
+  /** Indexer GraphQL endpoint, e.g. https://indexer.example/api/v4/graphql */
   indexerUrl: string;
   /** Injectable fetch (defaults to a bound globalThis.fetch). */
   fetchImpl?: typeof fetch;
