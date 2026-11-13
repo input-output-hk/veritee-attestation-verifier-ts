@@ -1,15 +1,36 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-11-13
 
-- Require ledger 9 contract-state encoding and the schema-1 OS registry. Update
-  generated attestation/pointer bindings to Compact 0.36.0 and pin
-  `compact-runtime` 0.21.0. Old state formats and layouts are rejected.
-- `RealWardenClient` now requires the configured `applicationId` and sends it
-  as `expected_application_id` alongside the registration ID.
-- Send the AKX epoch-binding nonce and payload to Warden, matching the CLI.
-  Session freshness remains enforced by the signed AKX handshake.
-- Node 20.19 or later is required by the updated runtime dependencies.
+### Breaking
+
+- **Ledger 9 only.** Phase 2 requires ledger 9 contract-state encoding and the
+  schema-1 OS registry. The generated attestation and pointer bindings are
+  regenerated with Compact 0.36.0 and `@midnight-ntwrk/compact-runtime` is
+  pinned to 0.21.0. Older serialized formats, the previous registration-contract
+  layout and unknown schemas are rejected with no fallback. The production
+  pointer (`a58974f1…9122`) was repointed to a ledger 9 registry on
+  2026-11-13, so 0.5.0 and earlier can no longer read it.
+- **`RealWardenClient` requires `applicationId`.** The constructor throws
+  without a 64-hex application identity, and sends it as
+  `expected_application_id` alongside the registration ID; the Warden rejects a
+  mismatch with HTTP 403. Callers using `RealWardenClient.fromConfig(config)`
+  with a full `VerifierConfig` (as Lace does) need no change.
+- **Node 20.19 or later** is required by the updated runtime dependencies.
+
+### Changed
+
+- AKX evidence is sent to the Warden with the epoch-binding nonce and payload,
+  matching the CLI, so the Warden verifies the same epoch-key binding as phase
+  3. Session freshness remains enforced by the signed AKX handshake.
+
+### Added
+
+- Opt-in full-session live test (`test/fullSessionLive.test.ts`) driving all
+  six phases against a real deployment: pointer → ledger 9 registry, the nine
+  local checks, Warden approval and wrong-application rejection, the AKX
+  channel and a proving round-trip. The ledger live test now defaults to the
+  Blockfrost preprod indexer; the old preprod indexer was decommissioned.
 
 ## 0.5.0 — 2026-11-04
 
