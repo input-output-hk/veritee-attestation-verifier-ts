@@ -8,7 +8,7 @@ import {
   decodePointerFromStateHex,
 } from '../src/index.js';
 
-// Preprod pointer contract and the ledger it named at capture time (30 Sep 2026).
+// Public pointer values captured on 30 Sep 2026, re-encoded for ledger 9.
 const POINTER = 'a58974f1cacda177edfea3bdc76c1cd48d5e3107b9a543b9d65cee6b454c9122';
 const LEDGER = 'b49a06484fd5c286f821e77586006fbf8a5dfcd93991a0eb13b6a2f6d1aab18a';
 const PREVIOUS_LEDGER = '70e684c6c66826c81966f2c65fb9e8f4ab3dddb58773a0f5679852e34241f0f3';
@@ -22,7 +22,7 @@ const ledgerHex = readFileSync(
   'utf8',
 ).trim();
 
-describe('decodePointerFromStateHex (captured preprod state)', () => {
+describe('decodePointerFromStateHex (ledger 9 OS-registry fixture)', () => {
   it('reads current, update_count and the lineage', () => {
     const p = decodePointerFromStateHex(pointerHex);
     expect(p.current).toBe(LEDGER);

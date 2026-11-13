@@ -151,7 +151,7 @@ describe('AkxEvidenceProvider', () => {
 });
 
 describe('RealWardenClient (AKX evidence)', () => {
-  it('forwards the verbatim bundle with no nonce and no extra fields', async () => {
+  it('forwards the bundle with the epoch binding and configured application identity', async () => {
     const { impl } = stubFetch();
     const evidence = await provider(impl).obtainEvidence(NONCE);
 
@@ -161,7 +161,7 @@ describe('RealWardenClient (AKX evidence)', () => {
       return new Response(JSON.stringify({ verified: true }), { status: 202 });
     }) as typeof fetch;
 
-    const client = new RealWardenClient({ wardenUrl: 'https://warden.mock', fetchImpl: wardenFetch });
+    const client = new RealWardenClient({ applicationId: 'ef'.repeat(32), wardenUrl: 'https://warden.mock', fetchImpl: wardenFetch });
     const verdict = await client.verifyAttestation('reg-1', evidence);
     expect(verdict.verified).toBe(true);
 
@@ -171,9 +171,11 @@ describe('RealWardenClient (AKX evidence)', () => {
       JSON.stringify(JSON.parse(new TextDecoder().decode(TEE_ATTESTATION_BYTES))),
     );
     // Exactly the Warden's VerifyAttestationRequest — nothing it would drop.
-    expect(Object.keys(sent).sort()).toEqual(['dapp_id', 'payload', 'tee_attestation']);
-    expect(sent.nonce).toBeUndefined();
-    expect(sent.payload).toEqual({});
+    expect(Object.keys(sent).sort()).toEqual(['dapp_id', 'expected_application_id', 'nonce', 'payload', 'tee_attestation']);
+    expect(sent.nonce).toBe('temenos-akx-v1-epoch');
+    // Fixed vector from the working Python CLI, for epoch 42 and pk_e = 07 x 32.
+    expect(sent.payload).toBe('DMhoVbav/EIG1PRdT2Ga9HHtO4UsBwvrN2+E4xdduysAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==');
+    expect(sent.expected_application_id).toBe('ef'.repeat(32));
     expect(sent.dapp_id).toBe('reg-1');
   });
 });

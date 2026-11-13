@@ -1,5 +1,7 @@
 import { AttestationVerificationError } from '../../errors.js';
 import { bytesToBase64 } from '../../pcr15.js';
+import { reportDataFor } from '../../akx/index.js';
+import { AKX_EPOCH_ATTESTATION_NONCE } from '../verify/binding.js';
 import type { AttestationEvidence, VerifierConfig, WardenVerdict } from '../../types.js';
 import { requireHttpsUrl } from '../../url.js';
 import type { WardenClient } from '../warden.js';
@@ -10,18 +12,18 @@ import type { WardenClient } from '../warden.js';
  * WardenVerdict. Strictly additive: Lace's trust is rooted in phase-3's local
  * AMD-rooted verification, never in the Warden's answer.
  *
- * What the Warden checks (veritee-warden `main`, Sep 2026): the SNP report
- * chain and measurements, the PCR bundle and application root hash against
- * the registration named by `dapp_id`, and — only when a `nonce` is supplied —
- * the nonce/payload binding in `report_data`. It records every decision
- * (approved or rejected) as an off-chain verification record that is anchored
- * on-chain per batch; the response carries the recording job, not a record
- * id. The Warden signs nothing: its Schnorr surface was removed.
+ * Warden validates the SNP/TPM evidence, PCRs, app root, linked OS release,
+ * registration revocation state, and caller-pinned application identity.
+ * Classic evidence binds a client nonce; AKX evidence binds its epoch key.
+ * Decisions are recorded off-chain and anchored in batches. The response
+ * carries the recording job, not a record ID. Warden signs nothing.
  */
 
 export interface RealWardenClientOptions {
   /** Warden base URL, e.g. "https://warden.<domain>". */
   wardenUrl: string;
+  /** Caller-pinned application identity, supplied by trusted configuration. */
+  applicationId: string;
   /**
    * Fetch implementation. Defaults to a bound `globalThis.fetch`. To pin the
    * Warden's TLS certificate (VerifierConfig.wardenTlsCertificate), supply a
@@ -47,10 +49,15 @@ interface VerifyAttestationResponse {
 
 export class RealWardenClient implements WardenClient {
   readonly #verifyUrl: string;
+  readonly #applicationId: string;
   readonly #fetch: typeof fetch;
 
   constructor(options: RealWardenClientOptions) {
     this.#verifyUrl = `${requireHttpsUrl(options.wardenUrl, 'wardenUrl', 'warden-verify')}/dapps/verify_attestation`;
+    if (!/^[0-9a-fA-F]{64}$/.test(options.applicationId)) {
+      throw new AttestationVerificationError('warden-verify', 'applicationId must be a 64-hex application identity');
+    }
+    this.#applicationId = options.applicationId.toLowerCase();
     const defaultFetch = globalThis.fetch;
     this.#fetch =
       options.fetchImpl ?? (defaultFetch ? defaultFetch.bind(globalThis) : defaultFetch);
@@ -58,10 +65,10 @@ export class RealWardenClient implements WardenClient {
 
   /** Builds a client from the shared config (single-sourced Warden URL). */
   static fromConfig(
-    config: Pick<VerifierConfig, 'wardenUrl'>,
+    config: Pick<VerifierConfig, 'wardenUrl' | 'applicationId'>,
     options: { fetchImpl?: typeof fetch } = {},
   ): RealWardenClient {
-    const opts: RealWardenClientOptions = { wardenUrl: config.wardenUrl };
+    const opts: RealWardenClientOptions = { wardenUrl: config.wardenUrl, applicationId: config.applicationId };
     if (options.fetchImpl) opts.fetchImpl = options.fetchImpl;
     return new RealWardenClient(opts);
   }
@@ -70,7 +77,8 @@ export class RealWardenClient implements WardenClient {
     registrationId: string,
     evidence: AttestationEvidence,
   ): Promise<WardenVerdict> {
-    const body = buildVerifyRequestBody(registrationId, evidence);
+    const body = await buildVerifyRequestBody(registrationId, evidence);
+    body.expected_application_id = this.#applicationId;
 
     let response: Response;
     try {
@@ -109,29 +117,21 @@ export class RealWardenClient implements WardenClient {
 }
 
 /**
- * Builds the `VerifyAttestationRequest` (`{ dapp_id, tee_attestation, nonce?,
- * payload }`). Two shapes:
- *  - classic: `tee_attestation` is reconstructed from the parsed evidence and
- *    `nonce` is sent — the Warden recomputes the nonce/payload binding in
- *    `report_data` ("[9/10] nonce/payload binding").
- *  - AKX (evidence.enclaveKey present): the served bundle is forwarded
- *    VERBATIM with no nonce. The epoch attestation binds
- *    `H("temenos-akx-v1" ‖ epoch ‖ pk_e)` — not a client nonce — and the
- *    Warden has no field to receive that expectation (an earlier
- *    `expected_report_data` was never part of its request model and was
- *    silently dropped), so it explicitly skips the binding check and verifies
- *    measurements only. The epoch-key binding is enforced locally in phase 3
- *    (`epoch-key-binding`), which is where Lace's trust lives anyway.
+ * Classic evidence binds the client's nonce. AKX evidence instead binds the
+ * fixed epoch nonce and the digest of (epoch, epochPublic). Send those exact
+ * fields so Warden verifies the same epoch-key binding as local phase 3.
+ * Per-session freshness still comes from the phase-5 handshake challenge.
  */
-function buildVerifyRequestBody(
+async function buildVerifyRequestBody(
   registrationId: string,
   evidence: AttestationEvidence,
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
   if (evidence.enclaveKey) {
     return {
       dapp_id: registrationId,
       tee_attestation: evidence.enclaveKey.rawAttestation,
-      payload: {},
+      nonce: AKX_EPOCH_ATTESTATION_NONCE,
+      payload: bytesToBase64(await reportDataFor(evidence.enclaveKey.epoch, evidence.enclaveKey.epochPublic)),
     };
   }
   return {

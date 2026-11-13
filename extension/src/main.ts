@@ -264,7 +264,7 @@ async function runLive(
   {
     const t0 = start('warden-verify');
     try {
-      const verdict = await new RealWardenClient({ wardenUrl: config.wardenUrl }).verifyAttestation(
+      const verdict = await RealWardenClient.fromConfig(config).verifyAttestation(
         expected.record.registrationId,
         evidence,
       );

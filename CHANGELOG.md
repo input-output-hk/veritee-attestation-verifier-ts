@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Require ledger 9 contract-state encoding and the schema-1 OS registry. Update
+  generated attestation/pointer bindings to Compact 0.36.0 and pin
+  `compact-runtime` 0.21.0. Old state formats and layouts are rejected.
+- `RealWardenClient` now requires the configured `applicationId` and sends it
+  as `expected_application_id` alongside the registration ID.
+- Send the AKX epoch-binding nonce and payload to Warden, matching the CLI.
+  Session freshness remains enforced by the signed AKX handshake.
+- Node 20.19 or later is required by the updated runtime dependencies.
+
 ## 0.5.0 — 2026-11-04
 
 ### Added

@@ -49,7 +49,7 @@ describe('RealWardenClient', () => {
       status: 202,
       body: { verified: true, call_id: 'c1', verification_recording: { job_id: 'job-1' } },
     });
-    const client = new RealWardenClient({ wardenUrl: 'https://warden.mock', fetchImpl: impl });
+    const client = new RealWardenClient({ applicationId: 'ef'.repeat(32), wardenUrl: 'https://warden.mock', fetchImpl: impl });
 
     const verdict = await client.verifyAttestation(REG_ID, evidence());
     expect(verdict.verified).toBe(true);
@@ -60,6 +60,7 @@ describe('RealWardenClient', () => {
     expect(calls[0]!.url).toBe('https://warden.mock/dapps/verify_attestation');
     const sent = JSON.parse(calls[0]!.init!.body as string);
     expect(sent.dapp_id).toBe(REG_ID);
+    expect(sent.expected_application_id).toBe('ef'.repeat(32));
     expect(sent.nonce).toBe(NONCE);
     expect(sent.tee_attestation.attestation.mode).toBe('raw_sev_snp');
     // report re-encoded to base64 (1184 bytes → 1580 base64 chars).
@@ -69,17 +70,25 @@ describe('RealWardenClient', () => {
 
   it('rejects a plain-http Warden URL at construction', () => {
     const { impl } = stubFetch({ ok: true, status: 202, body: { verified: true } });
-    expect(() => new RealWardenClient({ wardenUrl: 'http://warden.mock', fetchImpl: impl })).toThrow(
+    expect(() => new RealWardenClient({ applicationId: 'ef'.repeat(32), wardenUrl: 'http://warden.mock', fetchImpl: impl })).toThrow(
       /wardenUrl must be an https: URL/,
     );
-    expect(() => RealWardenClient.fromConfig({ wardenUrl: 'http://warden.cfg' }, { fetchImpl: impl })).toThrow(
+    expect(() => RealWardenClient.fromConfig({ applicationId: 'ef'.repeat(32), wardenUrl: 'http://warden.cfg' }, { fetchImpl: impl })).toThrow(
       /wardenUrl must be an https: URL/,
     );
   });
 
+  it('rejects a missing or malformed configured application identity', () => {
+    for (const applicationId of ['', 'not-an-id', 'aa', 'g'.repeat(64), undefined]) {
+      expect(() => new RealWardenClient({
+        wardenUrl: 'https://warden.mock', applicationId: applicationId as string,
+      })).toThrow(/applicationId/);
+    }
+  });
+
   it('exposes call_id without a recording job id, and no job id is invented', async () => {
     const { impl } = stubFetch({ ok: true, status: 202, body: { verified: true, call_id: 'c9' } });
-    const client = new RealWardenClient({ wardenUrl: 'https://warden.mock', fetchImpl: impl });
+    const client = new RealWardenClient({ applicationId: 'ef'.repeat(32), wardenUrl: 'https://warden.mock', fetchImpl: impl });
     const verdict = await client.verifyAttestation(REG_ID, evidence());
     expect(verdict.recordingJobId).toBeUndefined();
     expect(verdict.callId).toBe('c9');
@@ -87,7 +96,7 @@ describe('RealWardenClient', () => {
 
   it('reports not-verified on a 400 rejection (with detail)', async () => {
     const { impl } = stubFetch({ ok: false, status: 400, body: { error: 'measurement mismatch' } });
-    const client = new RealWardenClient({ wardenUrl: 'https://warden.mock', fetchImpl: impl });
+    const client = new RealWardenClient({ applicationId: 'ef'.repeat(32), wardenUrl: 'https://warden.mock', fetchImpl: impl });
     const verdict = await client.verifyAttestation(REG_ID, evidence());
     expect(verdict.verified).toBe(false);
     expect(verdict.detail).toBe('measurement mismatch');
@@ -96,7 +105,7 @@ describe('RealWardenClient', () => {
   it('reports not-verified on 404 (unknown dapp) and 410 (revoked)', async () => {
     for (const status of [404, 410]) {
       const { impl } = stubFetch({ ok: false, status, body: { error: `err-${status}` } });
-      const client = new RealWardenClient({ wardenUrl: 'https://warden.mock', fetchImpl: impl });
+      const client = new RealWardenClient({ applicationId: 'ef'.repeat(32), wardenUrl: 'https://warden.mock', fetchImpl: impl });
       const verdict = await client.verifyAttestation(REG_ID, evidence());
       expect(verdict.verified).toBe(false);
       expect(verdict.detail).toBe(`err-${status}`);
@@ -105,7 +114,7 @@ describe('RealWardenClient', () => {
 
   it('treats a 202 with verified:false as not verified', async () => {
     const { impl } = stubFetch({ ok: true, status: 202, body: { verified: false } });
-    const client = new RealWardenClient({ wardenUrl: 'https://warden.mock', fetchImpl: impl });
+    const client = new RealWardenClient({ applicationId: 'ef'.repeat(32), wardenUrl: 'https://warden.mock', fetchImpl: impl });
     expect((await client.verifyAttestation(REG_ID, evidence())).verified).toBe(false);
   });
 
@@ -113,7 +122,7 @@ describe('RealWardenClient', () => {
     const impl = (async () => {
       throw new Error('ECONNREFUSED');
     }) as unknown as typeof fetch;
-    const client = new RealWardenClient({ wardenUrl: 'https://warden.mock', fetchImpl: impl });
+    const client = new RealWardenClient({ applicationId: 'ef'.repeat(32), wardenUrl: 'https://warden.mock', fetchImpl: impl });
     const error = await client.verifyAttestation(REG_ID, evidence()).catch((e) => e);
     expect(error).toBeInstanceOf(AttestationVerificationError);
     expect(error.phase).toBe('warden-verify');
@@ -121,8 +130,9 @@ describe('RealWardenClient', () => {
 
   it('fromConfig single-sources the Warden URL', async () => {
     const { impl, calls } = stubFetch({ ok: true, status: 202, body: { verified: true } });
-    const client = RealWardenClient.fromConfig({ wardenUrl: 'https://warden.cfg' }, { fetchImpl: impl });
+    const client = RealWardenClient.fromConfig({ applicationId: 'ef'.repeat(32), wardenUrl: 'https://warden.cfg' }, { fetchImpl: impl });
     await client.verifyAttestation(REG_ID, evidence());
     expect(calls[0]!.url).toBe('https://warden.cfg/dapps/verify_attestation');
+    expect(JSON.parse(calls[0]!.init!.body as string).expected_application_id).toBe('ef'.repeat(32));
   });
 });

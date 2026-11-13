@@ -15,7 +15,7 @@ import { RealLedgerClient } from '../src/index.js';
  */
 const LIVE = process.env['LEDGER_LIVE'];
 const POINTER = process.env['LEDGER_LIVE_POINTER'] ?? 'a58974f1cacda177edfea3bdc76c1cd48d5e3107b9a543b9d65cee6b454c9122';
-const INDEXER = process.env['LEDGER_LIVE_INDEXER'] ?? 'https://indexer.preprod.midnight.network/api/v3/graphql';
+const INDEXER = process.env['LEDGER_LIVE_INDEXER'] ?? 'https://midnight-preprod.blockfrost.io/api/v3/graphql';
 const APP = process.env['LEDGER_LIVE_APP'] ?? 'afe48970b7083e1b2855acce95a488e93a7c257a34f6275e77ac26f79ac7ad05';
 const PROJECT_ID = process.env['LEDGER_LIVE_INDEXER_PROJECT_ID'];
 

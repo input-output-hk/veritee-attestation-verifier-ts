@@ -40,7 +40,7 @@
     "extension": "npm run build && vite build --config extension/vite.config.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.1",
@@ -51,7 +51,7 @@
     "vitest": "^2.0.0"
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "^0.15.0",
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
     "asn1js": "^3.0.10",
     "pkijs": "^3.4.0"
   }
