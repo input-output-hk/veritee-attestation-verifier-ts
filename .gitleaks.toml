@@ -1,0 +1,5 @@
+# Self-signed localhost test certificates that lived under test/fixtures/tls
+# until they were replaced by keys generated at test time. They never
+# protected anything; allowlisted so historical commits scan clean.
+[allowlist]
+paths = ['''^test/fixtures/tls/''']

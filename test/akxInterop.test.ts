@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createInterface, type Interface } from 'node:readline';

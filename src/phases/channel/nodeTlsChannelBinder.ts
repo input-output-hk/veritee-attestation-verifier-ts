@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import * as pkijs from 'pkijs';
 import { ChannelBindingError } from '../../errors.js';
 import { requireHttpsUrl } from '../../url.js';

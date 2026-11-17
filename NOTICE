@@ -1,0 +1,16 @@
+Veritee Attestation Verifier (TypeScript)
+Copyright 2026 Input Output Global, Inc.
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party software:
+
+- src/vendor/attestation/ and src/vendor/pointer/
+  Generated bindings compiled with the Compact compiler from the Veritee
+  smart contracts (attestation.compact and pointer.compact).
+  Copyright (C) 2025 Midnight Foundation.
+  Licensed under the Apache License, Version 2.0.
+
+- src/amd/anchors.ts
+  AMD SEV-SNP root certificates (ARK) as published by the AMD Key
+  Distribution Service. See TRUST_ANCHORS.md for provenance and fingerprints.

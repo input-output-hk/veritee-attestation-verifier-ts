@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { AttestationVerificationError } from '../../errors.js';
 import { bytesToBase64 } from '../../pcr15.js';
 import { reportDataFor } from '../../akx/index.js';

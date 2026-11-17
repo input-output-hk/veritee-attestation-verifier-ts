@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { base64ToBytes } from '../../pcr15.js';
 import type { MeasurementRecord } from '../../types.js';
 import { parseSnpReport, type SnpReport } from './snpReport.js';

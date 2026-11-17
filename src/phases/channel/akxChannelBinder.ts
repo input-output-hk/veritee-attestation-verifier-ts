@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { ChannelBindingError } from '../../errors.js';
 import { requireHttpsUrl } from '../../url.js';
 import { base64ToBytes, bytesToBase64 } from '../../pcr15.js';

@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 /**
  * AKX — client side of the Veritee two-tier attested key exchange
  * (veritee-vm PR #16 / issue #15, `docs/tls-channel-binding.md` §6.1).

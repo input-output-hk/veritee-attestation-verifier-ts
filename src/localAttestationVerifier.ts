@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { AttestationVerificationError, LocalCheckFailedError } from './errors.js';
 import { expectedValuesFromPin, type LocalMeasurementPin } from './localMeasurementPin.js';
 import { generateNonce, type EvidenceProvider } from './phases/evidence.js';

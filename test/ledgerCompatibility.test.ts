@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { readFileSync } from 'node:fs';
 import { ContractState, ChargedState, StateValue, CompactTypeUnsignedInteger } from '@midnight-ntwrk/compact-runtime';
 import { describe, expect, it } from 'vitest';

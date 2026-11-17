@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { computeExpectedPcr15, TLS_SPKI_EVIDENCE_DOMAIN } from '../../pcr15.js';
 import type { LocalVerifier } from '../localVerify.js';
 import type {

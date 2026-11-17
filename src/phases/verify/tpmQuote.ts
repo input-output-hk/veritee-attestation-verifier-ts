@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { bytesToHex, sha256 } from '../../pcr15.js';
 import type { HexString } from '../../types.js';
 import type { HclAkPub } from './binding.js';
