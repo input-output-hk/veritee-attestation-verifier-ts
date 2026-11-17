@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { AttestationVerificationError } from '../../errors.js';
 import { bytesToHex, hexToBytes } from '../../pcr15.js';

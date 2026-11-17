@@ -13,9 +13,9 @@ sealed `admin` key that gates `update`.
 
 ## Provenance
 
-- **Contract source:** `input-output-hk/veritee-smart-contracts`, staging
-  ledger-9 branch at commit `40c37c8e70d520039dd85684f281c063ad44db18`,
-  file `contract/src/pointer.compact`.
+- **Contract source:** the Veritee smart contracts, file
+  `contract/src/pointer.compact`, as deployed at the production pointer
+  (`a58974f1…9122`).
 - **Compiler:** `compactc` **v0.36.0** targeting **compact-runtime 0.21.0**,
   same toolchain and procedure as `../attestation/README.md`
   (`compact compile +0.36.0 --skip-zk pointer.compact out/`).

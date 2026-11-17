@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 /**
  * Domain types for the Proof Server × Veritee attestation verification flow.
  *

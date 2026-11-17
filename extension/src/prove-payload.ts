@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 /**
  * A real, replayable proving request for the proof server's POST /prove:
  * a single-output zswap transaction ('midnight/zswap/output' circuit) built

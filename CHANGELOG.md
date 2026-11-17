@@ -97,7 +97,7 @@
 First registry release: `@input-output-hk/temenos-attestation-verifier` on
 GitHub Packages (was the vendored `@midnight-ntwrk/…-0.1.0.tgz` tarball).
 Brings the verifier in line with the September 2026 state of
-temenos-smart-contracts, temenos-warden and temenos-vm. Tracking issues
+the Veritee smart contracts, Warden and VM. Tracking issues
 #21–#26.
 
 ### Breaking

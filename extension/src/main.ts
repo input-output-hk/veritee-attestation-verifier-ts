@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 /**
  * Lace × Veritee — LIVE attestation verification (phases 1–6), issue #14 follow-up.
  *

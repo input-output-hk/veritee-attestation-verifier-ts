@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { describe, expect, it } from 'vitest';
 import { AkxChannelBinder, ChannelBindingError, bytesToBase64, type ChannelBindingMaterial } from '../src/index.js';
 import { FakeEnclave, UPSTREAM_MARKER } from './helpers/akx.js';

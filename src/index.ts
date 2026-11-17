@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 /**
  * @input-output-hk/veritee-attestation-verifier
  *

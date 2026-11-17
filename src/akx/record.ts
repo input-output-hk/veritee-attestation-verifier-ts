@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 /**
  * Directional AEAD record layer (AES-256-GCM) with monotonic sequence numbers —
  * client-side mirror of `akx::record` (veritee-vm PR #16).

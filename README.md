@@ -1,6 +1,11 @@
 # veritee-attestation-verifier-ts
 
-TypeScript client library for the **Proof Server × Veritee attestation verification flow** used by the Lace wallet ([veritee-warden#47](https://github.com/input-output-hk/veritee-warden/issues/47)).
+> **Disclaimer:** This software is experimental and has not been audited. It is
+> provided "AS IS", without warranties or conditions of any kind, express or
+> implied, and is not intended for production use. See sections 7 and 8 of the
+> [license](LICENSE).
+
+TypeScript client library for the **Proof Server × Veritee attestation verification flow** used by the Lace wallet.
 
 The proof server runs inside a Veritee TEE (Azure Confidential VM, AMD SEV-SNP + vTPM) in **raw SEV-SNP attestation mode**, so Lace's trust is rooted directly in AMD hardware certificates — not in the Warden and not in the cloud host.
 
@@ -257,7 +262,8 @@ Layout: `src/types.ts` (domain types), `src/phases/*` (one interface per phase, 
 ### Installing (GitHub Packages)
 
 Published as `@input-output-hk/veritee-attestation-verifier` to GitHub Packages by the tag-driven
-`release` workflow. Map the scope to that registry and authenticate with a token that has
+`release` workflow. GitHub Packages requires authentication to install npm packages even when they
+are public, so map the scope to that registry and authenticate with a GitHub token that has
 `read:packages` (in CI, `GITHUB_TOKEN`; locally, a fine-grained PAT):
 
 ```ini

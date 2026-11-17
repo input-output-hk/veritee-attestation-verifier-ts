@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { bytesToHex } from '../../pcr15.js';
 import { REGISTERED_PCR_INDICES } from '../../types.js';
 import type {

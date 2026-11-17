@@ -8,11 +8,12 @@ is the accompanying source map, kept under its generated name so the
 
 ## Provenance
 
-- **Contract source:** `input-output-hk/veritee-smart-contracts`, staging
-  ledger-9 branch at commit `40c37c8e70d520039dd85684f281c063ad44db18`,
-  file `contract/src/attestation.compact`. This is the schema-1 OS registry:
-  `registry_schema`, `attestations`, `os_releases`, `dapp_os_release`, `anchors`,
-  `revocations`, and the Warden key. The old four-slot layout is unsupported.
+- **Contract source:** the Veritee smart contracts, file
+  `contract/src/attestation.compact`, as deployed at the ledger 9 registry
+  the production pointer names (`4ae6b827…7e0a`, registry schema 1). The
+  schema-1 OS registry holds `registry_schema`, `attestations`, `os_releases`,
+  `dapp_os_release`, `anchors`, `revocations`, and the Warden key. The old
+  four-slot layout is unsupported.
 - **Compiler:** `compactc` **v0.36.0** (from the
   [`midnightntwrk/compact`](https://github.com/midnightntwrk/compact/releases/tag/compactc-v0.36.0)
   release) — its codegen targets **compact-runtime 0.21.0**, matching this

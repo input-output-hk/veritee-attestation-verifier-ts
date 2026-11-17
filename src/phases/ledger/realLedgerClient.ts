@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import { AttestationVerificationError, NotRegisteredError } from '../../errors.js';
 import type { ExpectedValues, HexString, LedgerSource, VerifierConfig } from '../../types.js';
 import type { LedgerClient } from '../expectedValues.js';

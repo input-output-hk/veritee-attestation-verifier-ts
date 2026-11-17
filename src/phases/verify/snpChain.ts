@@ -1,3 +1,6 @@
+// Copyright 2026 Input Output Global, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
 import { base64ToBytes, bytesToHex } from '../../pcr15.js';
