@@ -3,6 +3,42 @@
 Contributions are welcome. Open an issue to discuss larger changes before
 sending a pull request.
 
+## Development
+
+```sh
+npm install
+npm test            # vitest; the tests double as integration examples
+npm run typecheck
+npm run check:deps  # every bare import under src/ must be a declared dependency
+npm run build       # tsc → dist/
+```
+
+### Optional test suites
+
+- **AKX interop:** `AKX_ENCLAVE_STUB=<path> npm test` drives the production
+  `AkxChannelBinder` against the Rust `akx` crate's `enclave_stub`.
+- **Live smoke:** `AKX_LIVE_URL=https://<host>/tee_attestation npm test`
+  verifies a deployment's epoch binding and generates a real ZK proof through
+  the tunnel.
+
+## Releasing
+
+1. Bump `version` in `package.json` and update `CHANGELOG.md`.
+2. Commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+The `release` workflow refuses a tag that does not match the version, runs
+typecheck, `check:deps` and the tests, then packs and publishes to GitHub
+Packages. It signs a build-provenance attestation for the tarball and attaches
+the tarball and `SHA256SUMS` to a GitHub Release. Consumers can verify the
+tarball with:
+
+```sh
+gh attestation verify <tgz> --owner input-output-hk
+```
+
+`prepack` rebuilds `dist/` from scratch, so `npm pack` from a clean clone
+reproduces the published contents.
+
 ## License
 
 This project is licensed under [Apache-2.0](LICENSE). By submitting a
