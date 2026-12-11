@@ -31,19 +31,21 @@ any intermediate service.
 
 ## Installation
 
-The package is published to GitHub Packages as
-`@input-output-hk/veritee-attestation-verifier`. GitHub Packages requires
-authentication even for public packages, so point the scope at that registry
-and use a GitHub token with `read:packages`:
+The package is published to npmjs as `@veritee-io/attestation-verifier`:
+
+```sh
+npm install @veritee-io/attestation-verifier
+```
+
+Every release is also published to GitHub Packages as
+`@input-output-hk/veritee-attestation-verifier` (same contents, only the name
+differs), so existing consumers keep working unchanged. GitHub Packages
+requires a token with `read:packages`, even for public packages:
 
 ```ini
 # .npmrc (only this scope is redirected; other dependencies still come from npmjs)
 @input-output-hk:registry=https://npm.pkg.github.com
 //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
-```
-
-```sh
-npm install @input-output-hk/veritee-attestation-verifier
 ```
 
 Release tarballs carry a signed build-provenance attestation; see
@@ -61,7 +63,7 @@ import {
   RealLocalVerifier,
   RealWardenClient,
   type VerifierConfig,
-} from '@input-output-hk/veritee-attestation-verifier';
+} from '@veritee-io/attestation-verifier';
 
 const config: VerifierConfig = {
   attestationHost: 'attestation.example.com',
@@ -137,7 +139,7 @@ import {
   AkxEvidenceProvider,
   AkxChannelBinder,
   type LocalMeasurementPin,
-} from '@input-output-hk/veritee-attestation-verifier';
+} from '@veritee-io/attestation-verifier';
 
 const verifier = new LocalAttestationVerifier(
   {
@@ -177,8 +179,8 @@ The `/mocks` entry point provides mock implementations of every phase and a
 ready-made config. Each mock result is flagged `mocked: true`.
 
 ```ts
-import { AttestationVerifier } from '@input-output-hk/veritee-attestation-verifier';
-import { createMockDependencies, FIXTURE_CONFIG } from '@input-output-hk/veritee-attestation-verifier/mocks';
+import { AttestationVerifier } from '@veritee-io/attestation-verifier';
+import { createMockDependencies, FIXTURE_CONFIG } from '@veritee-io/attestation-verifier/mocks';
 
 const deps = createMockDependencies();
 const verifier = new AttestationVerifier(deps, FIXTURE_CONFIG);

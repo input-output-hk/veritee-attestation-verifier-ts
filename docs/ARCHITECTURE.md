@@ -30,7 +30,7 @@ desynchronised) or the session TTL elapses.
 ## Phase 1: obtaining evidence
 
 ```ts
-import { RawSnpEvidenceProvider } from '@input-output-hk/veritee-attestation-verifier';
+import { RawSnpEvidenceProvider } from '@veritee-io/attestation-verifier';
 
 const evidenceProvider = new RawSnpEvidenceProvider({
   host: 'attestation.example.com',
@@ -67,7 +67,7 @@ connection pool.
 ## Phase 2: expected values from the ledger
 
 ```ts
-import { RealLedgerClient } from '@input-output-hk/veritee-attestation-verifier';
+import { RealLedgerClient } from '@veritee-io/attestation-verifier';
 
 const ledgerClient = RealLedgerClient.fromConfig(config /* { indexerUrl, pointerContractAddress } */);
 const { record, revocation, ledger } = await ledgerClient.fetchExpectedValues(config.applicationId);

@@ -1,11 +1,12 @@
 # Tag-driven release. Pushing a tag `vX.Y.Z` (which must equal package.json's
 # version) verifies the tree (typecheck, undeclared-import check, tests),
 # builds a fresh tarball via `npm pack` (whose `prepack` rebuilds dist/ from
-# scratch), publishes it to GitHub Packages under @input-output-hk, signs a
-# build-provenance attestation for the tarball, and attaches tarball +
-# SHA-256 checksum to a GitHub Release for the tag.
+# scratch) in two name variants, publishes @input-output-hk/veritee-attestation-
+# verifier to GitHub Packages and @veritee-io/attestation-verifier to npmjs, signs
+# a build-provenance attestation for both tarballs, and attaches them with
+# their SHA-256 checksums to a GitHub Release for the tag.
 #
-# Consumers (Lace) install from the registry — see README "Installing". The
+# Consumers install from either registry — see README "Installation". The
 # release tarball stays as an auditable artifact: its checksum and attestation
 # let anyone confirm what the registry serves is what this workflow built.
 name: release
@@ -42,13 +43,22 @@ jobs:
       - run: npm run typecheck
       - run: npm run check:deps
       - run: npm test
-      - run: npm pack
-      - run: shasum -a 256 *.tgz > SHA256SUMS
+      # Two tarballs from the same tree, differing only in the package name:
+      # GitHub Packages requires the scope to be the GitHub owner
+      # (@input-output-hk, which Lace installs), npmjs uses the Veritee org.
+      - name: Pack both variants
+        run: |
+          mkdir out
+          npm pack --pack-destination out
+          npm pkg set name=@veritee-io/attestation-verifier
+          npm pack --pack-destination out
+          git checkout -- package.json
+      - run: cd out && shasum -a 256 *.tgz > SHA256SUMS
 
-      - name: Attest build provenance for the tarball
+      - name: Attest build provenance for the tarballs
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: '*.tgz'
+          subject-path: 'out/*.tgz'
 
       - name: Publish to GitHub Packages (@input-output-hk scope)
         env:
@@ -56,12 +66,30 @@ jobs:
         run: |
           # Scope-only registry mapping: dependencies keep resolving from npmjs.
           printf '@input-output-hk:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
-          npm publish ./*.tgz
+          npm publish out/input-output-hk-veritee-attestation-verifier-*.tgz
           rm -f .npmrc
 
-      - name: Create GitHub Release with the tarball
+      # Public on npmjs, for consumers without a GitHub token (e.g. packages
+      # that are themselves public on npmjs).
+      #
+      # Auth: npm trusted publishing (GitHub OIDC via id-token: write, needs
+      # npm >= 11.5.1) once it is configured for this repo + release.yml on
+      # npmjs. Until then, the NPM_TOKEN secret is used as a fallback; delete it
+      # once trusted publishing is set up.
+      - name: Publish to npmjs (@veritee-io scope, public, with provenance)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm install -g npm@^11.5.1
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            printf '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
+          fi
+          npm publish out/veritee-io-attestation-verifier-*.tgz --registry https://registry.npmjs.org --access public --provenance
+          rm -f .npmrc
+
+      - name: Create GitHub Release with the tarballs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" *.tgz SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" out/*.tgz out/SHA256SUMS \
             --title "$GITHUB_REF_NAME" --generate-notes

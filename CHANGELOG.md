@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.1 — 2026-12-11
+
+### Added
+
+- **Published on npmjs as `@veritee-io/attestation-verifier`**, public and with
+  npm provenance, so it installs without a GitHub token. GitHub Packages keeps
+  publishing `@input-output-hk/veritee-attestation-verifier` with the same
+  contents; existing consumers need no change.
+
 ## 0.6.0 — 2026-11-13
 
 ### Breaking
