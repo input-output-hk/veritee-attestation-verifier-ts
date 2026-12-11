@@ -69,9 +69,8 @@ jobs:
       # that are themselves public on npmjs).
       #
       # Auth: npm trusted publishing (GitHub OIDC via id-token: write, needs
-      # npm >= 11.5.1) once it is configured for this repo + release.yml on
-      # npmjs. Until then, the NPM_TOKEN secret is used as a fallback; delete it
-      # once trusted publishing is set up.
+      # npm >= 11.5.1), configured on npmjs for this repo + release.yml. The
+      # NPM_TOKEN fallback is only used if that secret is set (it should not be).
       - name: Publish to npmjs (@veritee-io scope, public, with provenance)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
