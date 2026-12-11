@@ -61,15 +61,10 @@ jobs:
         with:
           subject-path: 'out/*.tgz'
 
-      - name: Publish to GitHub Packages (@input-output-hk scope)
-        env:
-          NODE_AUTH_TOKEN: ${{ github.token }}
-        run: |
-          # Scope-only registry mapping: dependencies keep resolving from npmjs.
-          printf '@input-output-hk:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
-          npm publish ./out/input-output-hk-veritee-attestation-verifier-*.tgz
-          rm -f .npmrc
-
+      # npmjs goes first: it is the step most likely to fail (auth), and a
+      # failure here leaves both registries untouched, so the same tag can be
+      # retried. A version, once on either registry, cannot be republished.
+      #
       # Public on npmjs, for consumers without a GitHub token (e.g. packages
       # that are themselves public on npmjs).
       #
@@ -86,6 +81,15 @@ jobs:
             printf '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
           fi
           npm publish ./out/veritee-io-attestation-verifier-*.tgz --registry https://registry.npmjs.org --access public --provenance
+          rm -f .npmrc
+
+      - name: Publish to GitHub Packages (@input-output-hk scope)
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          # Scope-only registry mapping: dependencies keep resolving from npmjs.
+          printf '@input-output-hk:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
+          npm publish ./out/input-output-hk-veritee-attestation-verifier-*.tgz
           rm -f .npmrc
 
       - name: Create GitHub Release with the tarballs
