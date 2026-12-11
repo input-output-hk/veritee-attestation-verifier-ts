@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.1 — 2026-12-11
+## 0.6.2 — 2026-12-11
 
 ### Added
 
@@ -8,6 +8,13 @@
   npm provenance, so it installs without a GitHub token. GitHub Packages keeps
   publishing `@input-output-hk/veritee-attestation-verifier` with the same
   contents; existing consumers need no change.
+
+No library changes since 0.6.0.
+
+## 0.6.1 — 2026-12-11
+
+Published to GitHub Packages only; the npmjs publish failed on
+authentication. No library changes since 0.6.0.
 
 ## 0.6.0 — 2026-11-13
 
