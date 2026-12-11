@@ -43,6 +43,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run check:deps
       - run: npm test
+      # (Paths are ./out/...: npm reads a bare "out/x.tgz" as a GitHub user/repo.)
       # Two tarballs from the same tree, differing only in the package name:
       # GitHub Packages requires the scope to be the GitHub owner
       # (@input-output-hk, which Lace installs), npmjs uses the Veritee org.
@@ -66,7 +67,7 @@ jobs:
         run: |
           # Scope-only registry mapping: dependencies keep resolving from npmjs.
           printf '@input-output-hk:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
-          npm publish out/input-output-hk-veritee-attestation-verifier-*.tgz
+          npm publish ./out/input-output-hk-veritee-attestation-verifier-*.tgz
           rm -f .npmrc
 
       # Public on npmjs, for consumers without a GitHub token (e.g. packages
@@ -84,7 +85,7 @@ jobs:
           if [ -n "$NODE_AUTH_TOKEN" ]; then
             printf '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
           fi
-          npm publish out/veritee-io-attestation-verifier-*.tgz --registry https://registry.npmjs.org --access public --provenance
+          npm publish ./out/veritee-io-attestation-verifier-*.tgz --registry https://registry.npmjs.org --access public --provenance
           rm -f .npmrc
 
       - name: Create GitHub Release with the tarballs
