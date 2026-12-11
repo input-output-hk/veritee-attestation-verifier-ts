@@ -34,10 +34,9 @@ only in the package name, and publishes
 signs a build-provenance attestation for both tarballs and attaches them and
 `SHA256SUMS` to a GitHub Release.
 
-npmjs publishing authenticates through npm trusted publishing (configured on
-the package's npmjs settings for this repo and `release.yml`), with the
-`NPM_TOKEN` repo secret as a fallback until that is set up. Delete the secret
-once trusted publishing works.
+npmjs publishing authenticates through npm trusted publishing, configured in
+the package's npmjs settings for this repo and `release.yml`. No npm token is
+stored in the repo; the package disallows publishing with bypass-2FA tokens.
 
 Consumers can verify a tarball with:
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.3 — 2026-12-11
+
+### Changed
+
+- **npmjs releases use npm trusted publishing** (GitHub OIDC) instead of a
+  stored token. No library changes since 0.6.0.
+
 ## 0.6.2 — 2026-12-11
 
 ### Added
