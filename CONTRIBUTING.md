@@ -27,10 +27,19 @@ npm run build       # tsc → dist/
 2. Commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 The `release` workflow refuses a tag that does not match the version, runs
-typecheck, `check:deps` and the tests, then packs and publishes to GitHub
-Packages. It signs a build-provenance attestation for the tarball and attaches
-the tarball and `SHA256SUMS` to a GitHub Release. Consumers can verify the
-tarball with:
+typecheck, `check:deps` and the tests, then packs the tree twice, differing
+only in the package name, and publishes
+`@input-output-hk/veritee-attestation-verifier` to GitHub Packages and
+`@veritee-io/attestation-verifier` to npmjs (public, with npm provenance). It
+signs a build-provenance attestation for both tarballs and attaches them and
+`SHA256SUMS` to a GitHub Release.
+
+npmjs publishing authenticates through npm trusted publishing (configured on
+the package's npmjs settings for this repo and `release.yml`), with the
+`NPM_TOKEN` repo secret as a fallback until that is set up. Delete the secret
+once trusted publishing works.
+
+Consumers can verify a tarball with:
 
 ```sh
 gh attestation verify <tgz> --owner input-output-hk
