@@ -7,11 +7,14 @@ import { requireHttpsUrl } from '../../url.js';
 import type {
   BoundChannel,
   ChannelBindingMaterial,
+  ChannelRequest,
+  ChannelResponse,
   HexString,
   ProveRequest,
   ProveResponse,
 } from '../../types.js';
 import type { ChannelBinder } from '../channel.js';
+import { normalizeChannelRequest } from './request.js';
 
 /**
  * Phase 5 — real {@link ChannelBinder} for Node / Electron main.
@@ -273,26 +276,35 @@ class NodeBoundChannel implements BoundChannel {
     }
   }
 
-  async prove(request: ProveRequest): Promise<ProveResponse> {
+  /** `POST /prove` over the pinned connection, through {@link request}. */
+  prove(request: ProveRequest): Promise<ProveResponse> {
+    return this.request({ ...request, method: 'POST', path: '/prove' });
+  }
+
+  /** Sends the request to the proof-server API host over the pinned connection. */
+  async request(request: ChannelRequest): Promise<ChannelResponse> {
     if (this.#closed) throw new ChannelBindingError('channel is closed');
-    const url = `${this.#apiUrl}/prove`;
-    const headers = { 'content-type': 'application/octet-stream', ...(request.headers ?? {}) };
-    return new Promise<ProveResponse>((resolve, reject) => {
+    const { method, path, query, body, headers: extraHeaders, timeoutMs } = normalizeChannelRequest(request);
+    const search = query.length > 0 ? `?${new URLSearchParams(query).toString()}` : '';
+    const url = `${this.#apiUrl}${path}${search}`;
+    const headers = { 'content-type': 'application/octet-stream', ...extraHeaders };
+    const exchangeTimeoutMs = timeoutMs ?? this.#timeoutMs;
+    return new Promise<ChannelResponse>((resolve, reject) => {
       let settled = false;
       const fail = (e: Error) => {
         if (settled) return;
         settled = true;
         req.destroy();
-        reject(e instanceof ChannelBindingError ? e : new ChannelBindingError(`/prove failed: ${e.message}`));
+        reject(e instanceof ChannelBindingError ? e : new ChannelBindingError(`${path} failed: ${e.message}`));
       };
-      const ok = (r: ProveResponse) => {
+      const ok = (r: ChannelResponse) => {
         if (settled) return;
         settled = true;
         resolve(r);
       };
       const req = this.#mods.https.request(
         url,
-        { method: 'POST', agent: this.#agent, headers },
+        { method, agent: this.#agent, headers },
         (res: HttpsResponse) => {
           const chunks: Uint8Array[] = [];
           res.on('data', (c) => chunks.push(c as Uint8Array));
@@ -307,11 +319,11 @@ class NodeBoundChannel implements BoundChannel {
         },
       );
       // Bound the whole exchange: a peer that accepts the connection but never
-      // (fully) responds must not hang prove() forever. Covers reused keep-alive
+      // (fully) responds must not hang the request forever. Covers reused keep-alive
       // sockets too, where the handshake timer in createConnection never runs.
-      req.setTimeout(this.#timeoutMs, () => fail(new ChannelBindingError(`/prove to ${this.#host}:${this.#port} timed out`)));
+      req.setTimeout(exchangeTimeoutMs, () => fail(new ChannelBindingError(`${path} to ${this.#host}:${this.#port} timed out`)));
       req.on('error', (e) => fail(e as Error));
-      req.write(request.body);
+      if (body.length > 0) req.write(body);
       req.end();
     });
   }

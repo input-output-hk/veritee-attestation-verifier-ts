@@ -80,6 +80,13 @@ export class FakeEnclave {
   upstreamHeaders: Record<string, string> = { 'content-type': 'application/octet-stream' };
   /** Override the authenticated response plaintext to exercise envelope validation. */
   proxyResponsePlaintext?: Uint8Array;
+  /** The deployment's proxy allowlist. Any other path is refused and drops the session. */
+  allowedPaths = new Set(['/prove', '/check']);
+  /**
+   * Network delay in ms before each /proxy call reaches the enclave, consumed
+   * in arrival order. Lets a test deliver two in-flight records swapped.
+   */
+  proxyArrivalDelaysMs: number[] = [];
 
   static async create(): Promise<FakeEnclave> {
     const enclave = new FakeEnclave();
@@ -104,8 +111,11 @@ export class FakeEnclave {
         return this.#session(body);
       case '/session/complete':
         return this.#complete(body);
-      case '/proxy':
+      case '/proxy': {
+        const delayMs = this.proxyArrivalDelaysMs.shift() ?? 0;
+        if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
         return this.#proxy(body);
+      }
       default:
         return new Response('not found', { status: 404 });
     }
@@ -155,9 +165,15 @@ export class FakeEnclave {
     }
     const envelope = JSON.parse(new TextDecoder().decode(plaintext));
     this.tunnelRequests.push(envelope);
-    if (envelope.version !== 1 || envelope.request?.method !== 'POST' || envelope.request?.path !== '/prove') {
+    const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+    if (envelope.version !== 1 || !methods.includes(envelope.request?.method)) {
       this.sessions.delete(sidKey);
       return new Response('malformed tunnel request', { status: 400 });
+    }
+    if (!this.allowedPaths.has(envelope.request?.path)) {
+      // Mirror the server: a path outside the allowlist drops the session.
+      this.sessions.delete(sidKey);
+      return new Response('tunnel path is not allowed', { status: 403 });
     }
     const payload = base64ToBytes(envelope.request.body);
     const upstream = new Uint8Array([...payload, UPSTREAM_MARKER]);

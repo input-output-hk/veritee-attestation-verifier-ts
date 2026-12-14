@@ -109,6 +109,20 @@ const response = await session.prove({ body: provingPayload });
 await session.close();
 ```
 
+`session.prove()` is `POST /prove`. `session.request()` reaches the proof
+server's other endpoints on the same session:
+
+```ts
+const check = await session.request({ path: '/check', body: checkPayload });
+const proof = await session.prove({ body: provingPayload, timeoutMs: 300_000 });
+```
+
+Over AKX the enclave forwards only the paths in the deployment's measured
+allowlist (`/check` and `/prove` on the proof-server deployments); any other
+path is refused and ends the session. Requests on one session are sent one at a
+time, in call order, so concurrent calls are safe. `timeoutMs` replaces the
+binder's 30-second default for that request.
+
 To use SPKI pinning instead of AKX, wire `RawSnpEvidenceProvider` and
 `NodeTlsChannelBinder` (Node only).
 

@@ -21,11 +21,14 @@ import {
 import type {
   BoundChannel,
   ChannelBindingMaterial,
+  ChannelRequest,
+  ChannelResponse,
   ProveRequest,
   ProveResponse,
   VerifierConfig,
 } from '../../types.js';
 import type { ChannelBinder } from '../channel.js';
+import { normalizeChannelRequest, type NormalizedChannelRequest } from './request.js';
 
 /**
  * Phase 5 — real {@link ChannelBinder} for the AKX attested channel
@@ -43,15 +46,18 @@ import type { ChannelBinder } from '../channel.js';
  *      `info`), export the two directional AES-256-GCM record keys, and
  *      complete with `POST /session/complete`.
  *
- * prove() then tunnels the request as an AEAD record through `POST /proxy`
- * (AAD = sid, monotonic per-direction sequence numbers): the enclave decrypts
- * in-VM and forwards the plaintext to the DApp. Confidentiality/integrity are
+ * request() then tunnels each HTTP request as an AEAD record through
+ * `POST /proxy` (AAD = sid, monotonic per-direction sequence numbers): the
+ * enclave decrypts in-VM and forwards the plaintext to the DApp, on the paths
+ * its measured allowlist names. prove() is `POST /prove`. Records are
+ * sequence-numbered, so a channel sends one request at a time; concurrent
+ * calls wait their turn in call order. Confidentiality/integrity are
  * end-to-end to the enclave, so no TLS pinning is needed — and the transport
  * is plain `fetch`, so this binder ALSO runs in a browser/extension (unlike
  * the SPKI flow, which needs peer-certificate access).
  *
  * Any transport or protocol failure desynchronises the streams: the channel marks itself
- * unusable and the next prove() triggers re-verification (phases 1–5) via the
+ * unusable and the next request triggers re-verification (phases 1–5) via the
  * standard Session logic.
  */
 
@@ -65,7 +71,10 @@ export interface AkxChannelBinderOptions {
   akxServerUrl: string;
   /** Fetch implementation. Defaults to a bound `globalThis.fetch`. */
   fetchImpl?: typeof fetch;
-  /** Per-request timeout in ms. Default 30000. */
+  /**
+   * Timeout in ms for each handshake call and, unless a request names its own
+   * `timeoutMs`, each tunneled request. Default 30000.
+   */
   requestTimeoutMs?: number;
   /**
    * TEST ONLY: accept `http:` URLs (the Rust `enclave_stub` interop test).
@@ -155,7 +164,11 @@ export class AkxChannelBinder implements ChannelBinder {
   }
 
   /** @internal shared JSON POST with timeout + AKX status mapping. */
-  async #postJson(path: string, body: Record<string, string>): Promise<Record<string, unknown>> {
+  async #postJson(
+    path: string,
+    body: Record<string, string>,
+    timeoutMs: number = this.#timeoutMs,
+  ): Promise<Record<string, unknown>> {
     const url = `${this.#baseUrl}${path}`;
     let response: Response;
     try {
@@ -163,7 +176,7 @@ export class AkxChannelBinder implements ChannelBinder {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (cause) {
       throw new ChannelBindingError(`failed to reach ${url}: ${(cause as Error).message}`);
@@ -179,9 +192,9 @@ export class AkxChannelBinder implements ChannelBinder {
     }
   }
 
-  /** @internal used by AkxBoundChannel.prove(). */
-  _postProxy(body: Record<string, string>): Promise<Record<string, unknown>> {
-    return this.#postJson('/proxy', body);
+  /** @internal used by AkxBoundChannel.request(). */
+  _postProxy(body: Record<string, string>, timeoutMs?: number): Promise<Record<string, unknown>> {
+    return this.#postJson('/proxy', body, timeoutMs);
   }
 }
 
@@ -190,6 +203,8 @@ function describeAkxStatus(status: number): string {
   switch (status) {
     case 400:
       return 'protocol error — bad enc, record, or tunnel envelope; session dropped';
+    case 403:
+      return 'path not in the deployment\'s proxy allowlist; session dropped';
     case 404:
       return 'unknown or expired session';
     case 409:
@@ -223,6 +238,8 @@ class AkxBoundChannel implements BoundChannel {
   readonly #s2c: RecordKey;
   #usable = true;
   #closed = false;
+  /** Settles when the last queued request has; requests chain onto it. */
+  #tail: Promise<unknown> = Promise.resolve();
 
   constructor(
     binding: ChannelBindingMaterial,
@@ -247,35 +264,60 @@ class AkxBoundChannel implements BoundChannel {
     return this.#usable && !this.#closed;
   }
 
+  /** `POST /prove` with the binary payload, through {@link request}. */
+  prove(request: ProveRequest): Promise<ProveResponse> {
+    return this.request({ ...request, method: 'POST', path: '/prove' });
+  }
+
   /**
    * Sends a version-1 HTTP envelope inside the encrypted record (veritee-vm
-   * PR #53). The DApp receives POST /prove with the binary payload. Only
-   * Content-Type is forwarded, defaulting to application/octet-stream; the
-   * result contains the upstream status, headers, and decoded binary body.
+   * PR #53). The DApp receives the named method and path with the binary
+   * payload. Only Content-Type is forwarded, defaulting to
+   * application/octet-stream; the result contains the upstream status,
+   * headers, and decoded binary body.
+   *
+   * The enclave opens records in sequence order and answers in the same
+   * order, so requests on one channel run one at a time, in call order. Two
+   * records in flight together could arrive swapped, which fails
+   * authentication and drops the session.
    */
-  async prove(request: ProveRequest): Promise<ProveResponse> {
+  request(request: ChannelRequest): Promise<ChannelResponse> {
+    // A malformed request is refused before it can take a sequence number;
+    // it does not invalidate the channel.
+    let normalized: NormalizedChannelRequest;
+    try {
+      normalized = normalizeChannelRequest(request);
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+    const result = this.#tail.then(() => this.#send(normalized));
+    this.#tail = result.catch(() => undefined);
+    return result;
+  }
+
+  async #send(request: NormalizedChannelRequest): Promise<ChannelResponse> {
     if (this.#closed) throw new ChannelBindingError('channel is closed');
     if (!this.#usable) throw new ChannelBindingError('AKX session is no longer usable');
     try {
       const headers: Record<string, string> = { 'content-type': 'application/octet-stream' };
-      for (const [name, value] of Object.entries(request.headers ?? {})) {
+      for (const [name, value] of Object.entries(request.headers)) {
         if (name.toLowerCase() === 'content-type') headers['content-type'] = value;
       }
       const envelope = new TextEncoder().encode(JSON.stringify({
         version: 1,
         request: {
-          method: 'POST',
-          path: '/prove',
-          query: [],
+          method: request.method,
+          path: request.path,
+          query: request.query,
           headers,
           body: bytesToBase64(request.body),
         },
       }));
       const ciphertext = await this.#c2s.seal(this.#sid, envelope);
-      const response = await this.#binder._postProxy({
-        sid: bytesToBase64(this.#sid),
-        ciphertext: bytesToBase64(ciphertext),
-      });
+      const response = await this.#binder._postProxy(
+        { sid: bytesToBase64(this.#sid), ciphertext: bytesToBase64(ciphertext) },
+        request.timeoutMs,
+      );
       const responseCt = decodeField(response, 'ciphertext');
       const plaintext = await this.#s2c.open(this.#sid, responseCt);
       return decodeTunnelResponse(plaintext);
@@ -301,7 +343,7 @@ class AkxBoundChannel implements BoundChannel {
 }
 
 /** Validate the authenticated plaintext before exposing an upstream response. */
-function decodeTunnelResponse(plaintext: Uint8Array): ProveResponse {
+function decodeTunnelResponse(plaintext: Uint8Array): ChannelResponse {
   const malformed = () => new ChannelBindingError('malformed HTTP tunnel response envelope');
   const isObject = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value);

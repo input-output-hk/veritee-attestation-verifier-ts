@@ -15,6 +15,8 @@ import type { ChannelBinder } from './phases/channel.js';
 import { resolveChannelBindingMaterial } from './phases/bindingMaterial.js';
 import type {
   BoundChannel,
+  ChannelRequest,
+  ChannelResponse,
   PhaseEvent,
   PhaseListener,
   ProveRequest,
@@ -42,16 +44,22 @@ export interface VerifierDependencies {
 }
 
 /**
- * A verified session over which /prove may be called.
+ * A verified session over which the application may be called.
  *
- * Re-verification cadence is per-session, not per-request: `prove()` re-runs
- * phases 1–5 only when the pinned SPKI stops matching (cert rotation, e.g. VM
- * reboot / renewal) or when the session TTL elapses.
+ * Re-verification cadence is per-session, not per-request: a call re-runs
+ * phases 1–5 only when the channel stops being usable (cert rotation, e.g. VM
+ * reboot / renewal, or a dropped AKX session) or when the session TTL elapses.
  */
 export interface VerifiedSession {
   /** Report of the pipeline run that established the current channel. */
   readonly report: VerificationReport;
+  /** `POST /prove`. */
   prove(request: ProveRequest): Promise<ProveResponse>;
+  /**
+   * Any request the bound channel carries, e.g. `POST /check`. On AKX the
+   * path must be in the deployment's measured proxy allowlist.
+   */
+  request(request: ChannelRequest): Promise<ChannelResponse>;
   close(): Promise<void>;
 }
 
@@ -189,6 +197,7 @@ class Session implements VerifiedSession {
   #ttlMs: number;
   #onPhase: PhaseListener | undefined;
   #closed = false;
+  #checking: Promise<BoundChannel> | undefined;
   report: VerificationReport;
 
   constructor(
@@ -205,9 +214,51 @@ class Session implements VerifiedSession {
     this.#onPhase = onPhase;
   }
 
-  async prove(request: ProveRequest): Promise<ProveResponse> {
-    if (this.#closed) throw new Error('session is closed');
+  prove(request: ProveRequest): Promise<ProveResponse> {
+    return this.#exchange('prove call failed', (channel) => channel.prove(request));
+  }
 
+  request(request: ChannelRequest): Promise<ChannelResponse> {
+    const label = `${request.method ?? 'POST'} ${request.path}`;
+    return this.#exchange(`${label} failed`, (channel) => channel.request(request), label);
+  }
+
+  /** Runs one exchange on a usable channel and reports it as the `prove` phase. */
+  async #exchange(
+    failure: string,
+    send: (channel: BoundChannel) => Promise<ChannelResponse>,
+    label?: string,
+  ): Promise<ChannelResponse> {
+    if (this.#closed) throw new Error('session is closed');
+    const channel = await this.#usableChannel();
+
+    const emit = (event: PhaseEvent) => this.#onPhase?.(event);
+    emit({ phase: 'prove', status: 'started' });
+    try {
+      const response = await send(channel);
+      const status = `status=${response.status}`;
+      emit({ phase: 'prove', status: 'completed', detail: label ? `${label} ${status}` : status });
+      return response;
+    } catch (cause) {
+      const error = new AttestationVerificationError('prove', failure, { cause });
+      emit({ phase: 'prove', status: 'failed', error });
+      throw error;
+    }
+  }
+
+  /**
+   * The current channel, re-verified first when its TTL has elapsed or it is
+   * no longer usable. Concurrent callers share one check, so a dead channel
+   * leads to one re-verification and not one per waiting request.
+   */
+  #usableChannel(): Promise<BoundChannel> {
+    this.#checking ??= this.#refresh().finally(() => {
+      this.#checking = undefined;
+    });
+    return this.#checking;
+  }
+
+  async #refresh(): Promise<BoundChannel> {
     const expired = Date.now() - this.report.establishedAt > this.#ttlMs;
     if (expired || !(await this.#channel.isUsable())) {
       await this.#channel.close();
@@ -215,18 +266,7 @@ class Session implements VerifiedSession {
       this.report = report;
       this.#channel = channel;
     }
-
-    const emit = (event: import('./types.js').PhaseEvent) => this.#onPhase?.(event);
-    emit({ phase: 'prove', status: 'started' });
-    try {
-      const response = await this.#channel.prove(request);
-      emit({ phase: 'prove', status: 'completed', detail: `status=${response.status}` });
-      return response;
-    } catch (cause) {
-      const error = new AttestationVerificationError('prove', 'prove call failed', { cause });
-      emit({ phase: 'prove', status: 'failed', error });
-      throw error;
-    }
+    return this.#channel;
   }
 
   async close(): Promise<void> {

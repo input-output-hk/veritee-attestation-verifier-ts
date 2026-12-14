@@ -31,6 +31,8 @@ import type {
   LocalCheckId,
   LocalVerificationResult,
   PemString,
+  ChannelRequest,
+  ChannelResponse,
   ProveRequest,
   ProveResponse,
   WardenVerdict,
@@ -195,6 +197,8 @@ export class MockBoundChannel implements BoundChannel {
   #closed = false;
   /** Number of prove() calls served over this channel. */
   proveCalls = 0;
+  /** Method and path of every request served over this channel, prove() included. */
+  readonly requests: { method: string; path: string }[] = [];
 
   constructor(binding: ChannelBindingMaterial, latencyMs: number) {
     this.binding = binding;
@@ -212,14 +216,20 @@ export class MockBoundChannel implements BoundChannel {
   }
 
   async prove(request: ProveRequest): Promise<ProveResponse> {
+    const response = await this.request({ ...request, method: 'POST', path: '/prove' });
+    this.proveCalls += 1;
+    return response;
+  }
+
+  async request(request: ChannelRequest): Promise<ChannelResponse> {
     if (this.#closed) throw new Error('channel is closed');
     if (!this.#usable) throw new ChannelBindingError('mock: pinned SPKI no longer matches');
     await delay(this.#latencyMs);
-    this.proveCalls += 1;
+    this.requests.push({ method: request.method ?? 'POST', path: request.path });
     return {
       status: 200,
       body: new TextEncoder().encode(
-        JSON.stringify({ mock: true, proof: 'MOCK-PROOF', echoBytes: request.body.length }),
+        JSON.stringify({ mock: true, proof: 'MOCK-PROOF', echoBytes: request.body?.length ?? 0 }),
       ),
       headers: { 'content-type': 'application/json' },
     };

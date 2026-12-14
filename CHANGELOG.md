@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`request()` on bound channels and sessions**, for endpoints other than
+  `/prove`. `session.request({ method, path, query, body, headers })` sends the
+  request over the bound channel; over AKX it travels in the same HTTP
+  envelope as `/prove`. The proof-server deployments allow `/check` and
+  `/prove` through the enclave proxy, and until now the client could only name
+  `/prove` (#38). `prove()` is unchanged and is now the `POST /prove` case of
+  `request()`.
+- **`timeoutMs` on `prove()` and `request()`**, replacing the binder's default
+  for that call. The AKX default stays 30 seconds.
+
+### Changed
+
+- **An AKX channel sends one request at a time, in call order.** Records are
+  sequence-numbered, so two requests in flight on one session could arrive
+  swapped and drop it. Concurrent calls now wait their turn. If a request
+  breaks the channel, the ones waiting behind it fail without being sent.
+- **Concurrent calls on a session share one re-verification.** When the
+  channel has expired or stopped being usable, the session re-runs the
+  pipeline once for all waiting calls.
+- `BoundChannel` gains a required `request()` method. A custom `BoundChannel`
+  implementation outside this package must add it.
+
 ## 0.6.3 — 2026-12-11
 
 ### Changed

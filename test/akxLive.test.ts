@@ -122,4 +122,29 @@ describe.skipIf(!LIVE_URL)('AKX live deployment smoke test', () => {
     console.log(`live ZK proof through the tunnel: ${payload.length} B request → ${res.body.length} B proof`);
     await channel.close();
   });
+
+  it.skipIf(!PROVE)('reaches /check and /prove on one session', OPTS, async () => {
+    // The deployment's proxy allowlist names both paths. The /check body here
+    // is not a valid check payload, so the proof server answers with an error
+    // of its own: an upstream status, returned through the tunnel, that leaves
+    // the session usable. A path the enclave refused would be a 403 and a
+    // dropped session instead.
+    const payload = new Uint8Array(
+      readFileSync(fileURLToPath(new URL('./fixtures/zswap-prove-payload.bin', import.meta.url))),
+    );
+    const ev = await evidence();
+    const binder = new AkxChannelBinder({ akxServerUrl: LIVE_URL! });
+    const channel = await binder.bind('https://unused.example', {
+      kind: 'akx-epoch-key',
+      epoch: ev.enclaveKey!.epoch,
+      epochPublic: ev.enclaveKey!.epochPublic,
+    });
+    const check = await channel.request({ path: '/check', body: new Uint8Array([0]) });
+    console.log(`live /check through the tunnel: upstream status ${check.status}`);
+    expect(check.status).toBeGreaterThanOrEqual(200);
+    expect(await channel.isUsable()).toBe(true);
+    const proof = await channel.prove({ body: payload });
+    expect(proof.status).toBe(200);
+    await channel.close();
+  });
 });

@@ -82,6 +82,46 @@ describe('happy path (how Lace drives the flow)', () => {
   });
 });
 
+describe('session requests', () => {
+  it('sends request() on the bound channel and reports it as the prove phase', async () => {
+    const deps = fastMocks();
+    const events: PhaseEvent[] = [];
+    const session = await new AttestationVerifier(deps, FIXTURE_CONFIG).establishVerifiedSession((e) => events.push(e));
+
+    const response = await session.request({ path: '/check', body: new Uint8Array([1]) });
+    expect(response.status).toBe(200);
+    expect(events.at(-1)).toMatchObject({ phase: 'prove', status: 'completed', detail: 'POST /check status=200' });
+    await session.prove({ body: new Uint8Array(0) });
+    expect(events.at(-1)).toMatchObject({ phase: 'prove', status: 'completed', detail: 'status=200' });
+
+    const channel = deps.channelBinder.channels[0]!;
+    expect(channel.requests).toEqual([
+      { method: 'POST', path: '/check' },
+      { method: 'POST', path: '/prove' },
+    ]);
+    expect(channel.proveCalls).toBe(1);
+
+    await session.close();
+    await expect(session.request({ path: '/check' })).rejects.toThrow('closed');
+  });
+
+  it('re-verifies once when concurrent requests find the channel unusable', async () => {
+    const deps = fastMocks();
+    const session = await new AttestationVerifier(deps, FIXTURE_CONFIG).establishVerifiedSession();
+    (deps.channelBinder.channels[0] as MockBoundChannel).simulateReboot();
+
+    const responses = await Promise.all([
+      session.request({ path: '/check' }),
+      session.prove({ body: new Uint8Array(0) }),
+      session.prove({ body: new Uint8Array(0) }),
+    ]);
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+    // One fresh channel for all three, not one each.
+    expect(deps.channelBinder.channels).toHaveLength(2);
+    expect(deps.channelBinder.channels[1]!.requests).toHaveLength(3);
+  });
+});
+
 describe('failure injection per phase', () => {
   it('phase 2: revoked dapp_id aborts the pipeline', async () => {
     const deps = fastMocks();
