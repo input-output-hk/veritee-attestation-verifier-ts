@@ -140,6 +140,126 @@ describe('AkxChannelBinder', () => {
     );
   });
 
+  it('tunnels request() to the method, path and query it names', async () => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    const body = ascii('preimage');
+    const response = await channel.request({ path: '/check', query: [['v', '1']], body });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(new Uint8Array([...body, UPSTREAM_MARKER]));
+    await channel.request({ method: 'GET', path: '/check' });
+    expect(enclave.tunnelRequests).toEqual([
+      {
+        version: 1,
+        request: {
+          method: 'POST', path: '/check', query: [['v', '1']],
+          headers: { 'content-type': 'application/octet-stream' },
+          body: bytesToBase64(body),
+        },
+      },
+      {
+        version: 1,
+        request: {
+          method: 'GET', path: '/check', query: [],
+          headers: { 'content-type': 'application/octet-stream' },
+          body: '',
+        },
+      },
+    ]);
+  });
+
+  it('carries /check and /prove on one session', async () => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    expect((await channel.request({ path: '/check', body: ascii('w') })).status).toBe(200);
+    expect((await channel.prove({ body: ascii('w') })).status).toBe(200);
+    expect(enclave.sessions.size).toBe(1);
+    expect(enclave.tunnelRequests.map((e) => (e as { request: { path: string } }).request.path))
+      .toEqual(['/check', '/prove']);
+  });
+
+  it('sends concurrent requests one at a time, in call order', async () => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    // If both records were in flight together, the first would arrive last and
+    // fail authentication on its sequence number.
+    enclave.proxyArrivalDelaysMs = [30, 0, 0];
+    const responses = await Promise.all([
+      channel.request({ path: '/check', body: ascii('one') }),
+      channel.prove({ body: ascii('two') }),
+      channel.prove({ body: ascii('three') }),
+    ]);
+    expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(responses.map((r) => r.body)).toEqual(
+      ['one', 'two', 'three'].map((m) => new Uint8Array([...ascii(m), UPSTREAM_MARKER])),
+    );
+    expect(enclave.tunnelRequests.map((e) => (e as { request: { path: string } }).request.path))
+      .toEqual(['/check', '/prove', '/prove']);
+    expect(await channel.isUsable()).toBe(true);
+  });
+
+  it('fails the requests queued behind one that breaks the channel', async () => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    enclave.tamperNextProxyResponse = true;
+    const results = await Promise.allSettled([
+      channel.prove({ body: ascii('one') }),
+      channel.prove({ body: ascii('two') }),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    expect((results[1] as PromiseRejectedResult).reason.message).toMatch(/no longer usable/);
+    // The second request never left: nothing is sent on a channel known to be broken.
+    expect(enclave.tunnelRequests).toHaveLength(1);
+  });
+
+  it('a path outside the deployment allowlist is refused and drops the session', async () => {
+    const { binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    await expect(channel.request({ path: '/ready', method: 'GET' })).rejects.toThrow(/403.*allowlist/);
+    expect(await channel.isUsable()).toBe(false);
+  });
+
+  it.each([
+    ['relative path', { path: 'check' }],
+    ['query in the path', { path: '/check?x=1' }],
+    ['fragment in the path', { path: '/check#x' }],
+    ['scheme-relative path', { path: '//evil.example/check' }],
+    ['unsupported method', { path: '/check', method: 'TRACE' as never }],
+    ['non-positive timeout', { path: '/check', timeoutMs: 0 }],
+  ])('refuses a malformed request (%s) without sealing a record', async (_, request) => {
+    const { enclave, binder, material } = await setup();
+    const channel = await binder.bind(API_URL, material);
+    await expect(channel.request(request)).rejects.toBeInstanceOf(ChannelBindingError);
+    expect(enclave.tunnelRequests).toHaveLength(0);
+    // No sequence number was used, so the channel still works.
+    expect(await channel.isUsable()).toBe(true);
+    expect((await channel.prove({ body: ascii('ok') })).status).toBe(200);
+  });
+
+  it('applies a per-request timeout in place of the binder default', async () => {
+    const enclave = await FakeEnclave.create();
+    const timeouts: boolean[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (!new URL(input.toString()).pathname.endsWith('/proxy')) return enclave.fetch(input, init);
+      // A server that never answers: only the request's own signal ends the call.
+      return new Promise<Response>((_, reject) => {
+        init!.signal!.addEventListener('abort', () => {
+          timeouts.push(true);
+          reject(init!.signal!.reason);
+        });
+      });
+    };
+    const binder = new AkxChannelBinder({ akxServerUrl: SERVER, fetchImpl, requestTimeoutMs: 60_000 });
+    const channel = await binder.bind(API_URL, {
+      kind: 'akx-epoch-key', epoch: enclave.epoch, epochPublic: enclave.epochPublic,
+    });
+    await expect(channel.prove({ body: ascii('slow'), timeoutMs: 25 })).rejects.toBeInstanceOf(
+      ChannelBindingError,
+    );
+    expect(timeouts).toEqual([true]);
+    expect(await channel.isUsable()).toBe(false);
+  });
+
   it('rejects SPKI material (wrong binder for it)', async () => {
     const { binder } = await setup();
     await expect(

@@ -20,7 +20,7 @@ host.
 | 3 | `verify-locally` | `LocalVerifier` | Nine hard-failure checks rooted in the shipped AMD ARK (`AMD_ROOT_CERTIFICATES`), listed below |
 | 4 | `warden-verify` | `WardenClient` | `POST /dapps/verify_attestation` (defense-in-depth; every decision is recorded off-chain and anchored on-chain per batch, hence per-session cadence). AKX evidence is forwarded with its epoch-binding nonce and payload; the caller-pinned application ID accompanies the registration ID |
 | 5 | `bind-channel` | `ChannelBinder` | SPKI (`NodeTlsChannelBinder`, Node/Electron main): open TLS to the proof-server API host; the presented cert's SPKI must match the PCR15-attested pin. AKX (`AkxChannelBinder`, plain `fetch`, browser-capable): session handshake signed by the attested epoch key → HPKE → directional AEAD record keys |
-| 6 | `prove` | `BoundChannel.prove()` | SPKI: `POST /prove` (never `/prove-tx`) over the pinned connection. AKX: a version-1 HTTP envelope travels as an AEAD record through `POST /proxy`; the enclave forwards `POST /prove` and encrypts an envelope with the upstream status, headers, and body |
+| 6 | `prove` | `BoundChannel.prove()`, `BoundChannel.request()` | SPKI: `POST /prove` (never `/prove-tx`) over the pinned connection. AKX: a version-1 HTTP envelope travels as an AEAD record through `POST /proxy`; the enclave forwards `POST /prove` and encrypts an envelope with the upstream status, headers, and body. `request()` does the same for another method and path, such as `POST /check` |
 
 **Re-verification cadence is per-session, not per-request.** `session.prove()`
 re-runs phases 1–5 only when the channel stops being usable (SPKI: the pinned
@@ -177,7 +177,8 @@ The AKX flavor of phases 1, 5 and 6 implements the client side of the
    fresh `sid`/`nonce_c`.
 3. HPKE (RFC 9180, `DHKEM(X25519, HKDF-SHA256)` / `HKDF-SHA256` /
    `AES-256-GCM`) derives directional record keys.
-4. `prove()` tunnels requests as AEAD records through `POST /proxy`.
+4. `request()` tunnels requests as AEAD records through `POST /proxy`;
+   `prove()` is the `POST /prove` case.
 
 Traffic is end-to-end encrypted to the enclave, so no TLS pinning is needed and
 everything runs on plain `fetch`. That is what makes phases 5–6 possible in a
@@ -192,6 +193,23 @@ AKX proving uses the version-1 HTTP envelope protocol from
 ```json
 { "version": 1, "request": { "method": "POST", "path": "/prove", "query": [], "headers": [...], "body": "<base64>" } }
 ```
+
+`channel.request({ method, path, query, body, headers })` encrypts the same
+envelope with the method, path, and query it names. The method is one of
+`GET`, `POST`, `PUT`, `PATCH`, `DELETE` (default `POST`). The enclave forwards a
+path only when the deployment's measured `proxy_allowed_paths` names it; the
+proof-server deployments name `/check` and `/prove`. A path outside the
+allowlist is answered with HTTP 403 and the enclave drops the session. A
+request the proxy would reject as malformed (a relative path, a query string
+or fragment in the path, an unsupported method) is refused by the client
+before a record is sealed, and leaves the channel usable.
+
+Records carry per-direction sequence numbers, and the enclave opens them in
+order. A channel therefore sends one request at a time: concurrent calls wait
+in call order, and each record is sealed only when its turn comes. If a request
+breaks the channel, the requests waiting behind it fail without being sent.
+`timeoutMs` on a request bounds its network call, not the wait before it, and
+replaces the binder's `requestTimeoutMs` (default 30 s) for that request.
 
 Only `Content-Type` is forwarded (case-insensitive, default
 `application/octet-stream`); other request headers are omitted to match the
@@ -245,6 +263,8 @@ the local Rust `enclave_stub`), which `fromConfig` can never set.
 ## Known limitations
 
 - No AMD KDS CRL / revocation checking yet.
-- `prove()` is the only request the bound channel exposes. A general channel
-  request API for other endpoints (`/check`, health GETs) over the HTTP
-  envelope protocol is not implemented.
+- Over AKX a request reaches only the paths in the deployment's measured proxy
+  allowlist. The proof-server deployments name `/check` and `/prove`, so a
+  health `GET /ready` cannot go through the tunnel. It carries no witness, so
+  call it directly on the proof-server API host. Its answer is not
+  authenticated and must not decide whether a witness is sent.

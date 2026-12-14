@@ -421,9 +421,18 @@ export interface BoundChannel {
   isUsable(): Promise<boolean>;
   /**
    * The prove call: POST /prove over the pinned connection, or an AEAD record
-   * tunneled through POST /proxy (AKX).
+   * tunneled through POST /proxy (AKX). Shorthand for
+   * `request({ method: 'POST', path: '/prove', ... })`.
    */
   prove(request: ProveRequest): Promise<ProveResponse>;
+  /**
+   * Sends one HTTP request to the application over the bound channel: on the
+   * pinned connection (SPKI), or as an AEAD record through POST /proxy (AKX).
+   * On AKX the enclave forwards only paths in the deployment's measured
+   * allowlist, and requests on one channel are sent one at a time, in call
+   * order.
+   */
+  request(request: ChannelRequest): Promise<ChannelResponse>;
   close(): Promise<void>;
 }
 
@@ -432,6 +441,8 @@ export interface ProveRequest {
   body: Uint8Array;
   /** AKX forwards only Content-Type (default application/octet-stream). */
   headers?: Record<string, string>;
+  /** Time allowed for this call, in ms. Defaults to the binder's timeout. */
+  timeoutMs?: number;
 }
 
 export interface ProveResponse {
@@ -439,6 +450,33 @@ export interface ProveResponse {
   body: Uint8Array;
   headers?: Record<string, string>;
 }
+
+/** HTTP methods the enclave-side proxy forwards. */
+export const CHANNEL_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+export type ChannelMethod = (typeof CHANNEL_METHODS)[number];
+
+/** One HTTP request to the application behind a bound channel. */
+export interface ChannelRequest {
+  /** Default `POST`. */
+  method?: ChannelMethod;
+  /** Absolute path on the application, e.g. `/check`. No query string or fragment. */
+  path: string;
+  /** Query parameters, in order. */
+  query?: ReadonlyArray<readonly [string, string]>;
+  /** Request payload. Default empty. */
+  body?: Uint8Array;
+  /** AKX forwards only Content-Type (default application/octet-stream). */
+  headers?: Record<string, string>;
+  /**
+   * Time allowed for this request, in ms. Defaults to the binder's timeout.
+   * On AKX it bounds the network call and not the wait behind earlier requests
+   * on the same channel.
+   */
+  timeoutMs?: number;
+}
+
+/** The application's response: status, supported headers, and binary body. */
+export type ChannelResponse = ProveResponse;
 
 // ---------------------------------------------------------------------------
 // Orchestration

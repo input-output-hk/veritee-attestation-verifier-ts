@@ -43,7 +43,10 @@ function startServer(certName: 'a' | 'b', port = 0): Promise<{ server: https.Ser
       const chunks: Buffer[] = [];
       req.on('data', (c) => chunks.push(c));
       req.on('end', () => {
-        res.writeHead(200, { 'x-echo-bytes': String(Buffer.concat(chunks).length) });
+        res.writeHead(200, {
+          'x-echo-bytes': String(Buffer.concat(chunks).length),
+          'x-echo-request': `${req.method} ${req.url}`,
+        });
         res.end('PROVE-OK');
       });
     },
@@ -80,6 +83,21 @@ describe('NodeTlsChannelBinder', () => {
     expect(res.status).toBe(200);
     expect(new TextDecoder().decode(res.body)).toBe('PROVE-OK');
     expect(res.headers?.['x-echo-bytes']).toBe('11');
+    await channel.close();
+  });
+
+  it('sends request() to the method, path and query it names', async () => {
+    const { port } = track(await startServer('a'));
+    const channel = await binder().bind(`https://127.0.0.1:${port}`, pin(certs.a.spkiSha256));
+    const check = await channel.request({ path: '/check', query: [['v', '1']], body: new Uint8Array(3) });
+    expect(check.status).toBe(200);
+    expect(check.headers?.['x-echo-request']).toBe('POST /check?v=1');
+    expect(check.headers?.['x-echo-bytes']).toBe('3');
+    const ready = await channel.request({ method: 'GET', path: '/ready' });
+    expect(ready.headers?.['x-echo-request']).toBe('GET /ready');
+    const prove = await channel.prove({ body: new Uint8Array(1) });
+    expect(prove.headers?.['x-echo-request']).toBe('POST /prove');
+    await expect(channel.request({ path: 'check' })).rejects.toBeInstanceOf(ChannelBindingError);
     await channel.close();
   });
 

@@ -121,6 +121,21 @@ describe('local attestation session', () => {
     await session.close();
   });
 
+  it('sends request() on the bound channel, re-verifying once for concurrent callers', async () => {
+    const deps = createMockDependencies({ latencyMs: 0 });
+    const verifier = new LocalAttestationVerifier(deps, localConfig);
+    const session = await verifier.establishLocalSession(FIXTURE_LOCAL_PIN);
+
+    expect((await session.request({ path: '/check', body: new Uint8Array([1]) })).status).toBe(200);
+    expect(deps.channelBinder.channels[0]!.requests).toEqual([{ method: 'POST', path: '/check' }]);
+
+    (deps.channelBinder.channels[0] as MockBoundChannel).simulateReboot();
+    await Promise.all([session.request({ path: '/check' }), session.prove({ body: new Uint8Array(0) })]);
+    expect(deps.channelBinder.channels).toHaveLength(2);
+    expect(session.report.phases.some((e) => e.phase === 'warden-verify')).toBe(false);
+    await session.close();
+  });
+
   it('fails channel binding when no attested endpoint matches the proof-server host', async () => {
     const deps = createMockDependencies({ latencyMs: 0 });
     const verifier = new LocalAttestationVerifier(deps, {
