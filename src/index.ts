@@ -46,7 +46,12 @@ export {
   type LocalAttestationReport,
   type LocalAttestationSession,
 } from './localAttestationVerifier.js';
-export { expectedValuesFromPin, type LocalMeasurementPin } from './localMeasurementPin.js';
+export {
+  expectedValuesFromPin,
+  PCR12_CLEAN_BOOT,
+  PIN_REQUIRED_PCR_INDICES,
+  type LocalMeasurementPin,
+} from './localMeasurementPin.js';
 export {
   generateNonce,
   parseAttestationJsonWire,

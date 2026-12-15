@@ -16,17 +16,31 @@ export interface LocalMeasurementPin {
   microcodeSvn: number;
   /** Minimum acceptable SNP firmware SVN. */
   snpfwSvn: number;
-  /** PCR 0–4. PCR 15 is recomputed; it is not a field of the pin. */
+  /**
+   * PCR 0–4 and PCR 12. PCR 15 is recomputed; it is not a field of the pin.
+   *
+   * PCR 12 holds what `systemd-stub` measures when the UKI accepts a kernel
+   * command line supplied through EFI. The approved Azure profile leaves it
+   * at reset, {@link PCR12_CLEAN_BOOT}. The Warden enforces that value; a
+   * local session does not call the Warden, so the pin carries it.
+   */
   pcrs: {
     0: HexString;
     1: HexString;
     2: HexString;
     3: HexString;
     4: HexString;
+    12: HexString;
   };
   /** 32-byte dm-verity root hash of the application disk, hex. */
   applicationDiskRoothash: HexString;
 }
+
+/** PCR 12 of a boot that accepted no EFI-supplied kernel command line: 32 zero bytes. */
+export const PCR12_CLEAN_BOOT: HexString = '00'.repeat(32);
+
+/** PCR indices the pin requires in the quote besides PCR 0–4. */
+export const PIN_REQUIRED_PCR_INDICES = [12] as const;
 
 /**
  * Turns a local measurement pin into the expected-values object phase 3 already checks.
@@ -36,6 +50,7 @@ export interface LocalMeasurementPin {
  * and `registrationId` is all zeroes because this record was not read from
  * the chain. `revocation.revoked` is false because this session does not consult
  * revocation; the field exists only to satisfy {@link ExpectedValues}.
+ * `requiredPcrIndices` makes phase 3 compare PCR 12 as well as PCR 0–4.
  */
 export function expectedValuesFromPin(pin: LocalMeasurementPin): ExpectedValues {
   const launchMeasurement = requireHex('launchMeasurement', pin.launchMeasurement, 48);
@@ -49,6 +64,7 @@ export function expectedValuesFromPin(pin: LocalMeasurementPin): ExpectedValues 
     2: requireHex('pcrs[2]', pin.pcrs[2], 32),
     3: requireHex('pcrs[3]', pin.pcrs[3], 32),
     4: requireHex('pcrs[4]', pin.pcrs[4], 32),
+    12: requireHex('pcrs[12]', pin.pcrs[12], 32),
   };
   const policyRaw: Record<string, unknown> = {
     imageId,
@@ -90,7 +106,7 @@ export function expectedValuesFromPin(pin: LocalMeasurementPin): ExpectedValues 
     },
     attestationBlob: new TextEncoder().encode(JSON.stringify(policyRaw)),
   };
-  return { record, revocation: { revoked: false } };
+  return { record, revocation: { revoked: false }, requiredPcrIndices: PIN_REQUIRED_PCR_INDICES };
 }
 
 function requireHex(label: string, value: string, bytes: number): HexString {

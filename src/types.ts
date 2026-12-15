@@ -288,6 +288,12 @@ export interface LedgerSource {
 export interface ExpectedValues {
   record: MeasurementRecord;
   revocation: RevocationStatus;
+  /**
+   * PCR indices, besides 0–4, that phase 3 must find in the quote and compare
+   * to `record.pcrs`. The local pin sets `[12]`. Absent for a ledger record,
+   * where only PCR 0–4 are compared.
+   */
+  requiredPcrIndices?: readonly number[];
   /** Set by `RealLedgerClient` (resolved through the pointer); absent from mocks. */
   ledger?: LedgerSource;
 }
@@ -322,7 +328,7 @@ export type LocalCheckId =
   | 'tpm-quote-signature'
   /** 3.4 quote's PCR digest covers the returned PCR bank. */
   | 'tpm-quote-pcr-digest'
-  /** 3.5 PCR 0–4 equal the on-chain record. */
+  /** 3.5 PCR 0–4, and any index in `requiredPcrIndices`, equal the expected record. */
   | 'pcrs-0-4-vs-record'
   /** 3.6 recomputed PCR15 from attestation.json matches the quoted PCR15. */
   | 'pcr15-recompute';

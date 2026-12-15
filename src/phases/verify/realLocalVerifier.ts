@@ -25,7 +25,7 @@ import { verifySnpSignatureChain } from './snpChain.js';
 import { parseSnpReport, type SnpReport } from './snpReport.js';
 import { parseTpmsAttest, verifyPcrBank, verifyTpmQuoteSignature } from './tpmQuote.js';
 
-/** PCR indices compared against the on-chain record (PCR15 is checked separately). */
+/** PCR indices always compared against the expected record (PCR15 is checked separately). */
 const STATIC_PCR_INDICES = [0, 1, 2, 3, 4] as const;
 
 /** Real {@link LocalVerifier} — the nine AMD-rooted checks (issue #3). */
@@ -124,8 +124,12 @@ export class RealLocalVerifier implements LocalVerifier {
       real('tpm-quote-pcr-digest', { ok: false, detail: (e as Error).message });
     }
 
-    // 8 — pcrs-0-4-vs-record
-    real('pcrs-0-4-vs-record', comparePcrs0to4(bank, expected.record.pcrs));
+    // 8 — pcrs-0-4-vs-record: PCR 0–4, plus any index the expected values
+    // require (the local pin requires PCR 12).
+    real(
+      'pcrs-0-4-vs-record',
+      compareStaticPcrs(bank, expected.record.pcrs, expected.requiredPcrIndices ?? []),
+    );
 
     // 9 — pcr15-recompute
     real('pcr15-recompute', await verifyPcr15(bank, evidence, expected));
@@ -134,21 +138,28 @@ export class RealLocalVerifier implements LocalVerifier {
   }
 }
 
-function comparePcrs0to4(
+function compareStaticPcrs(
   bank: Map<number, HexString> | null,
   recordPcrs: Partial<Record<number, HexString>>,
+  requiredIndices: readonly number[],
 ): { ok: boolean; detail: string } {
   if (!bank) return { ok: false, detail: 'no verified PCR bank (pcr-digest check failed)' };
-  for (const idx of STATIC_PCR_INDICES) {
+  const extra = requiredIndices.filter((idx) => !(STATIC_PCR_INDICES as readonly number[]).includes(idx));
+  for (const idx of [...STATIC_PCR_INDICES, ...extra]) {
     const quoted = bank.get(idx);
     const expected = recordPcrs[idx];
     if (!quoted) return { ok: false, detail: `quote is missing PCR${idx}` };
-    if (!expected) return { ok: false, detail: `on-chain record is missing PCR${idx}` };
+    if (!expected) return { ok: false, detail: `expected record is missing PCR${idx}` };
     if (quoted.toLowerCase() !== expected.toLowerCase()) {
       return { ok: false, detail: `PCR${idx} mismatch (quoted ${quoted}, record ${expected})` };
     }
   }
-  return { ok: true, detail: 'PCR 0–4 match the on-chain record' };
+  return {
+    ok: true,
+    detail: extra.length
+      ? `PCR 0–4 and ${extra.join(', ')} match the expected record`
+      : 'PCR 0–4 match the on-chain record',
+  };
 }
 
 async function verifyPcr15(

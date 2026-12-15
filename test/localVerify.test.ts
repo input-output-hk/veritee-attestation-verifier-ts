@@ -293,6 +293,45 @@ describe('RealLocalVerifier — negative vectors', () => {
     expect(check(checks, 'pcrs-0-4-vs-record').status).toBe('failed');
   });
 
+  it('PCR 12 is compared when the expected values require it', async () => {
+    const exp = buildExpected();
+    exp.requiredPcrIndices = [12];
+    const ok = await run(buildEvidence(), exp);
+    expect(check(ok.checks, 'pcrs-0-4-vs-record').status).toBe('passed');
+    expect(check(ok.checks, 'pcrs-0-4-vs-record').detail).toContain('12');
+
+    exp.record.pcrs = { ...exp.record.pcrs, 12: 'ab'.repeat(32) };
+    const bad = await run(buildEvidence(), exp);
+    expect(check(bad.checks, 'pcrs-0-4-vs-record').status).toBe('failed');
+    expect(check(bad.checks, 'pcrs-0-4-vs-record').detail).toContain('PCR12 mismatch');
+  });
+
+  it('a required PCR missing from the expected record fails', async () => {
+    const exp = buildExpected();
+    exp.requiredPcrIndices = [12];
+    const { 12: _dropped, ...rest } = exp.record.pcrs;
+    exp.record.pcrs = rest;
+    const { checks } = await run(buildEvidence(), exp);
+    expect(check(checks, 'pcrs-0-4-vs-record').status).toBe('failed');
+    expect(check(checks, 'pcrs-0-4-vs-record').detail).toContain('missing PCR12');
+  });
+
+  it('a required PCR missing from the quote fails', async () => {
+    const exp = buildExpected();
+    exp.requiredPcrIndices = [23];
+    exp.record.pcrs = { ...exp.record.pcrs, 23: '00'.repeat(32) };
+    const { checks } = await run(buildEvidence(), exp);
+    expect(check(checks, 'pcrs-0-4-vs-record').status).toBe('failed');
+    expect(check(checks, 'pcrs-0-4-vs-record').detail).toContain('quote is missing PCR23');
+  });
+
+  it('PCR 12 is not compared for a ledger record', async () => {
+    const exp = buildExpected();
+    exp.record.pcrs = { ...exp.record.pcrs, 12: 'ab'.repeat(32) };
+    const { checks } = await run(buildEvidence(), exp);
+    expect(check(checks, 'pcrs-0-4-vs-record').status).toBe('passed');
+  });
+
   it('a wrong app-disk roothash fails PCR15 recompute', async () => {
     const ev = buildEvidence();
     ev.attestationJson = { ...ev.attestationJson, applicationDiskRoothash: 'cd'.repeat(32) };

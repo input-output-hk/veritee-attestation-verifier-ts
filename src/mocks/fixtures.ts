@@ -199,6 +199,7 @@ export const FIXTURE_LOCAL_PIN: LocalMeasurementPin = {
     2: hexOf(0x02, 32),
     3: hexOf(0x03, 32),
     4: hexOf(0x04, 32),
+    12: hexOf(0x0c, 32),
   },
   applicationDiskRoothash: FIXTURE_APP_DISK_ROOTHASH,
 };
