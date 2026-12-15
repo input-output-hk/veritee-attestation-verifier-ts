@@ -171,8 +171,11 @@ const session = await verifier.establishLocalSession(pin satisfies LocalMeasurem
 const response = await session.prove({ body: provingPayload });
 ```
 
-The pin holds the expected launch measurement, image id, SVNs, PCR 0–4, and
-the application-disk root hash. Do not take it from the attestation endpoint
+The pin holds the expected launch measurement, image id, SVNs, PCR 0–4,
+PCR 12, and the application-disk root hash. PCR 12 is `PCR12_CLEAN_BOOT`
+(32 zero bytes) for the approved Azure profile: the VM booted without a kernel
+command line supplied through EFI. A quote with another PCR 12 is rejected
+before the channel is bound. Do not take it from the attestation endpoint
 being checked. Reports from this session have no Warden verdict.
 
 ## Error handling

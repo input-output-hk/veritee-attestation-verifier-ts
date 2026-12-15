@@ -11,6 +11,7 @@ import {
   LOCAL_ATTESTATION_PHASES,
   LocalAttestationVerifier,
   LocalCheckFailedError,
+  PCR12_CLEAN_BOOT,
   RealLocalVerifier,
   type LocalMeasurementPin,
   type PhaseEvent,
@@ -52,6 +53,7 @@ const PREVIEW_PIN: LocalMeasurementPin = {
     2: '31bab2da1c9a8a6059eac59a4b7e5dec065190a834fce18beb34bf5ccd3e3443',
     3: '3d458cfe55cc03ea1f443f1562beec8df51c75e14a9fcf9a7234a13f198e7969',
     4: '52fafb48348f2e81ebfe8bc3e38a03675e46f7cff9ffd4ca7ffcfa0e8579c37c',
+    12: PCR12_CLEAN_BOOT,
   },
   applicationDiskRoothash: '07ea1bb6bd4c0163b779449064da7b188e735f66357bc41d7b4d8eb42bc33100',
 };

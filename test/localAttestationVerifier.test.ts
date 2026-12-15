@@ -8,6 +8,7 @@ import {
   LocalAttestationVerifier,
   LocalCheckFailedError,
   expectedValuesFromPin,
+  type LocalMeasurementPin,
   type PhaseEvent,
 } from '../src/index.js';
 import {
@@ -46,6 +47,8 @@ describe('local attestation session', () => {
       expect(expected.record.registrationId).toBe('00'.repeat(32));
       expect(expected.record.pcrs[0]).toBe(FIXTURE_LOCAL_PIN.pcrs[0]);
       expect(expected.record.pcrs[4]).toBe(FIXTURE_LOCAL_PIN.pcrs[4]);
+      expect(expected.record.pcrs[12]).toBe(FIXTURE_LOCAL_PIN.pcrs[12]);
+      expect(expected.requiredPcrIndices).toEqual([12]);
       expect(expected.record.applicationDiskRoothash).toBe(FIXTURE_LOCAL_PIN.applicationDiskRoothash);
       expect(expected.record.policy.imageId).toBe(FIXTURE_LOCAL_PIN.imageId);
       return verify(evidence, expected, roots, onCheck);
@@ -103,6 +106,10 @@ describe('local attestation session', () => {
     await expect(
       verifier.establishLocalSession({ ...FIXTURE_LOCAL_PIN, launchMeasurement: 'abcd' }),
     ).rejects.toThrow('launchMeasurement must be 48 bytes of hex');
+    const { 12: _pcr12, ...withoutPcr12 } = FIXTURE_LOCAL_PIN.pcrs;
+    await expect(
+      verifier.establishLocalSession({ ...FIXTURE_LOCAL_PIN, pcrs: withoutPcr12 } as unknown as LocalMeasurementPin),
+    ).rejects.toThrow('pcrs[12] must be 32 bytes of hex');
     expect(evidenceCalls).toBe(0);
   });
 

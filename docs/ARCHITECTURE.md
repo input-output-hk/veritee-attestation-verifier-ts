@@ -127,7 +127,10 @@ process, like the other transport-bound phases.
    SVNs, and debug bits vs the on-chain record.
 6. `tpm-quote-signature`: the quote signature verifies against the AK.
 7. `tpm-quote-pcr-digest`: the quote's PCR digest covers the returned PCR bank.
-8. `pcrs-0-4-vs-record`: PCR 0–4 equal the on-chain record.
+8. `pcrs-0-4-vs-record`: PCR 0–4 equal the on-chain record. A local pin also
+   requires PCR 12 (`requiredPcrIndices`), because a local session has no
+   Warden to enforce the clean-boot value. PCR 12 on the ledger path is not
+   compared yet.
 9. `pcr15-recompute`:
    `extend(extend(extend(0³², app_disk_roothash), 0³²), SHA256(boundValue))`
    matches the quoted PCR15, with the roothash cross-checked on-chain. The

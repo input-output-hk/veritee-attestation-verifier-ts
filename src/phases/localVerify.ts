@@ -32,7 +32,7 @@ import type {
  *  6. tpm-quote-signature    — quote signature verifies against the AK from
  *                              runtime data (WebCrypto RSASSA-PKCS1-v1_5).
  *  7. tpm-quote-pcr-digest   — TPMS_ATTEST pcrDigest covers the returned bank.
- *  8. pcrs-0-4-vs-record     — PCR 0–4 equal the on-chain record.
+ *  8. pcrs-0-4-vs-record     — PCR 0–4 equal the expected record; so does PCR 12 for a local pin.
  *  9. pcr15-recompute        — expected_pcr15 = extend(extend(extend(0^32,
  *                              app_disk_roothash), 0^32), SHA256(boundValue))
  *                              from attestation.json, with the roothash

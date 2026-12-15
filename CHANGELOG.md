@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **The local pin requires PCR 12** (#41). `LocalMeasurementPin.pcrs` gains a
+  required `12`, and the local check compares it to the quoted value along
+  with PCR 0–4. A missing or different PCR 12 fails `pcrs-0-4-vs-record`
+  before the channel is bound, on both the Node TLS and AKX paths. The
+  approved Azure profile expects `PCR12_CLEAN_BOOT`, 32 zero bytes: a boot
+  that accepted no kernel command line supplied through EFI. The Warden
+  already enforces this; a local session does not call the Warden. Callers
+  must add `12` to their pin. The ledger path is unchanged and still compares
+  PCR 0–4 only.
+
 ## 0.7.0 — 2026-12-14
 
 ### Added
